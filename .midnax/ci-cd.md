@@ -1,21 +1,29 @@
 # CI/CD
 
-## Backend (Go)
-- **CI tool:** GitHub Actions
-- **Workflows:**
-  - **ci.yml** (every PR + push to master): lint (golangci-lint v2.15.0) → test (coverage ≥70% ex-TUI) → e2e smoke (build tag e2e) → mutation report (report-only)
-  - **nightly.yml** (scheduled + manual): mutation test (blocking, ≥50% efficacy) → funded e2e on bsc_testnet (when secret set)
-  - **release.yml** (push to master): cross-compile release tarballs (CGO_ENABLED=0; linux-x64/arm64, darwin-x64/arm64) → semantic-release (Conventional Commits)
-- **Branch strategy:** master (beta prereleases) → stable (full releases)
-- **Local gate:** `make gate` (lint → test → cover)
+## Frontend (lazyswap-site)
+- **Trigger:** every push to `master`, all PRs, manual `workflow_dispatch`
+- **Concurrency:** serialized per ref; in-progress runs never cancelled
+- **Pipeline:** build (pnpm install --frozen-lockfile && pnpm build; asserts dist artifacts) → installer (bash syntax-check + smoke-test of install.sh) → deploy (Wrangler; skipped on PRs; live verification curl)
+- **Secrets required:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
 
-## Frontend (React/Vite)
-- **Build tool:** Vite 6
-- **Package manager:** pnpm (no npm/yarn)
-- **Deployment:** Cloudflare Workers (Wrangler v4); build command in wrangler.jsonc runs automatically on Cloudflare side
+## Smart Contracts (lazyswap-contracts)
+- **Trigger:** every PR and push to `master`
+- **Pipeline:** format check (forge fmt --check) → build (forge build --sizes) → test (FOUNDRY_PROFILE=ci forge test -vvv; 1024 fuzz runs) → coverage gate (≥70% over src/)
+- **Local mirror:** `make gate` (fmt-check → build → test → cover)
 
-## Smart Contracts (Solidity)
-- **CI tool:** GitHub Actions
-- **Workflow:** ci.yml (every PR + push to master): format check (forge fmt --check) → build (forge build --sizes) → test (FOUNDRY_PROFILE=ci, 1024 fuzz runs) → coverage gate (src/ ≥70%)
-- **Local gate:** `make gate` (fmt-check → build → test → cover)
-- **Fuzz runs:** 512 locally, 1024 in CI
+## Backend (lazyswap)
+- **CI workflow (`.github/workflows/ci.yml`):** runs on every PR and push to `master`
+  - lint (golangci-lint v2.15.0)
+  - test (coverage gate ≥70% ex-TUI; uploads coverage.out)
+  - e2e (go test -tags e2e -race ./e2e/...; funded swap self-skips)
+  - mutation-report (report-only; gremlins; never blocks)
+- **Nightly workflow (`.github/workflows/nightly.yml`):** scheduled 0 3 * * *
+  - mutation (blocking; fails when efficacy < 50%)
+  - funded-e2e (real tiny swap on bsc_testnet; requires LAZYSWAP_E2E_MNEMONIC secret)
+- **Release workflow (`.github/workflows/release.yml`):** on push to `master`
+  - semantic-release v24 with exec plugin
+  - cross-compile via scripts/build-release.sh (CGO_ENABLED=0; targets linux-x64/arm64, darwin-x64/arm64)
+  - version stamped via ldflags from git tag
+- **Branch strategy:** trunk-based (master); beta/stable branches for release channels
+- **Local mirror:** `make gate` (lint → test → cover)
+

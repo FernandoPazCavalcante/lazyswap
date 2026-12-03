@@ -2,16 +2,17 @@
 
 **Cloud provider:** Cloudflare (Workers for frontend deployment)
 
-**Blockchain networks:** EVM chains (Ethereum, BSC, BSC Testnet, Sepolia) via public JSON-RPC endpoints; THORchain for cross-chain BTC swaps
+**IaC / deployment:** Wrangler v4 (Cloudflare Workers config via wrangler.jsonc); Foundry scripts for smart contract deployment (forge script with broadcast)
 
-**Container/orchestration:** None — pure local binary (lazyswap) and serverless (Cloudflare Workers)
+**Container / orchestration:** None — lazyswap is a standalone binary (no server, no backend container); lazyswap-site is a static SPA + Worker layer
 
 **Key managed services:**
-- Cloudflare Workers (frontend hosting + routing)
-- Public EVM RPC endpoints (chain-specific, configured in internal/chain/config.go)
-- THORchain API (cross-chain swap routing)
-- GoPlus API (token risk assessment)
-- OpenOcean aggregator (API swap route; backend not deployed as of v0.1.0)
-- Etherscan / BSCScan / PolygonScan / Arbiscan / BaseScan (block explorer APIs, contract verification)
+- Cloudflare Workers (frontend runtime + static asset hosting)
+- Public EVM RPC endpoints (configured per chain in internal/chain/config.go; BSC, Ethereum, Polygon, Arbitrum, Base, Sepolia)
+- THORchain API (cross-chain BTC swap routing)
+- LI.FI API (BTC quote provider; optional partner key via LAZYSWAP_LIFI_API_KEY)
+- NEAR Intents API (BTC quote provider; optional partner key via LAZYSWAP_NEAR_INTENTS_API_KEY)
+- GoPlus API (pre-swap token risk check; fail-closed)
+- GitHub API (lazyswap self-update resolution; https-only, compiled-in origin)
+- Blockchain networks: BSC, Ethereum, Polygon, Arbitrum, Base, Sepolia (EVM); Bitcoin (cross-chain via LI.FI / NEAR Intents)
 
-**IaC:** None documented; Foundry scripts (Deploy.s.sol, DeployPass.s.sol) handle smart contract deployment

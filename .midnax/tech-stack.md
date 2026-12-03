@@ -1,30 +1,22 @@
 # Tech Stack
 
 ## Backend
-- **Language:** Go 1.26+ (lazyswap CLI/TUI)
-- **Key libraries:** Bubble Tea (TUI framework), OpenZeppelin Contracts (via git submodule), forge-std (Foundry test helpers)
-- **Database:** SQLite (modernc/sqlite, cgo-free)
-- **Crypto:** AES-256-GCM + PBKDF2 (100k iterations) for key encryption
-- **Blockchain:** EVM (Ethereum, BSC, Sepolia) via JSON-RPC; THORchain for cross-chain BTC swaps
-- **DEX routing:** Uniswap V2, PancakeSwap V2; OpenOcean aggregator (API route)
-- **Token risk:** GoPlus API (fail-closed)
+- **Language:** Go 1.26+ (lazyswap core)
+- **Key libraries:** Bubble Tea (TUI), go-ethereum, OpenZeppelin Contracts (via git submodule)
 
 ## Frontend
 - **Language:** TypeScript
 - **Framework:** React 18
 - **Bundler:** Vite 6
-- **Styling:** Tailwind CSS v4 (@tailwindcss/vite plugin)
+- **Styling:** Tailwind CSS v4 (`@tailwindcss/vite` plugin)
 - **Component library:** shadcn/ui (Radix UI primitives) + MUI v7
-- **Icons:** lucide-react
-- **Animation:** motion
-- **Routing:** react-router v7
-- **Forms:** react-hook-form
-- **Charts:** recharts
-- **Drag-and-drop:** react-dnd + react-dnd-html5-backend
-- **Package manager:** pnpm
+- **UI utilities:** lucide-react (icons), motion (animation), react-router v7 (routing), react-hook-form (forms), recharts (charts), react-dnd (drag-and-drop)
+- **Package manager:** pnpm (pinned 12.15.0 in CI)
 
 ## Infrastructure
-- **Smart contracts:** Solidity 0.8.24 (pinned)
+- **Smart contracts:** Solidity ^0.8.24 (pinned 0.8.24)
 - **Contract toolchain:** Foundry (forge, cast)
+- **Contract test helpers:** forge-std (git submodule)
 - **Deployment runtime:** Cloudflare Workers (Wrangler v4)
-- **Observability:** Cloudflare Workers observability enabled
+- **Node.js:** pinned to v22 in CI
+
