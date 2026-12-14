@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Gremlins v0.5.0 treats an empty diff as a request to run every mutation.
+# Avoid building the coverage profile when there are no Go sources to mutate.
 base="$(git merge-base HEAD "${BASE_SHA:?}")"
 if git diff --quiet "$base" -- '*.go' ':!*_test.go'; then
   echo "No Go changes to mutate." >> "$GITHUB_STEP_SUMMARY"
@@ -16,6 +16,9 @@ else
   status=$?
   if [ "$status" -eq 124 ]; then
     echo "Mutation report incomplete after 5 minutes. Nightly runs the full suite." | tee -a "$GITHUB_STEP_SUMMARY"
+  elif [ "$status" -eq 130 ] || [ "$status" -eq 143 ]; then
+    echo "Mutation report interrupted." >> "$GITHUB_STEP_SUMMARY"
+    exit "$status"
   else
     echo "Mutation report failed (exit $status)." >> "$GITHUB_STEP_SUMMARY"
     exit "$status"

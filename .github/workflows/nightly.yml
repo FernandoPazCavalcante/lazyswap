@@ -16,7 +16,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.5.0
+      - run: make setup-gremlins
       - run: LAZYSWAP_TEST=1 gremlins unleash --threshold-efficacy 50 --output=mutation-results.json
       - uses: actions/upload-artifact@v4
         if: always()

@@ -194,7 +194,7 @@ main.go
 - **Never commit:** compiled binary (`lazyswap`), `dist/`, `*.db`, `*.log`, `.claude/`.
 
 ### Contributing
-- Run `make setup` once on a fresh clone to install pinned tools (`golangci-lint v2.15.0`, `gremlins v0.5.0`). Then `make gate` mirrors the CI PR gate exactly.
+- Run `make setup` once on a fresh clone to install pinned tools (`golangci-lint v2.15.0`, `gremlins v0.8.0`). Then `make gate` mirrors the CI PR gate exactly.
 - DCO sign-off required (`git commit -s`). No CLA.
 - See `CONTRIBUTING.md` for review cadence, AI policy, and open-core boundary. See `ARCHITECTURE.md` for the two easiest contribution seams (new DEX adapter in `internal/dex`; new chain in `internal/chain/config.go`).
 

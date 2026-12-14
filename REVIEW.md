@@ -17,8 +17,8 @@ quality gates every PR must pass.
 Notes:
 - `internal/tui` is excluded from the coverage denominator (View()/layout is
   never tested, per CLAUDE.md) — its Update logic still runs in `go test ./...`
-  and still counts toward mutation.
-- Mutation tool: gremlins v0.5.0 (verified against Go 1.26). The CI report
+  but `.gremlins.yaml` excludes TUI files from mutation testing.
+- Mutation tool: gremlins v0.8.0 (`make setup-gremlins`). The CI report
   marks timeouts as incomplete. If a Go upgrade breaks it, fallbacks in order:
   build gremlins from master → avito-tech/go-mutesting.
 - `release.yml` (semantic-release on master push) runs independently of CI —

@@ -3,27 +3,30 @@ ifeq ($(GOBIN),)
 GOBIN := $(shell go env GOPATH)/bin
 endif
 
-# Pinned so a local `make gate` and CI agree. Bump both here and in
-# .github/workflows/{ci,nightly}.yml together.
+# Keep the lint version in sync with .github/workflows/ci.yml.
 GOLANGCI_VERSION ?= v2.15.0
-GREMLINS_VERSION ?= v0.5.0
+# Both mutation workflows install the version pinned here.
+GREMLINS_VERSION ?= v0.8.0
 
 GOLANGCI ?= $(GOBIN)/golangci-lint
 GREMLINS ?= $(GOBIN)/gremlins
 
-.PHONY: build setup tools-check lint test cover e2e mutate gate
+.PHONY: build setup setup-gremlins tools-check lint test cover e2e mutate gate
 
 build:
 	go build ./...
 
 # One-time setup for a fresh clone: installs the pinned lint and mutation
 # tools into $(GOBIN) — the same path the targets below look in.
-setup:
+setup: setup-gremlins
 	@echo "installing golangci-lint $(GOLANGCI_VERSION) -> $(GOBIN)"
 	@GOBIN=$(GOBIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
-	@echo "installing gremlins $(GREMLINS_VERSION) -> $(GOBIN)"
-	@GOBIN=$(GOBIN) go install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
 	@echo "done — run 'make gate'"
+
+# Gremlins needs Go 1.27 to build. Keep the app on the go.mod toolchain.
+setup-gremlins:
+	@echo "installing gremlins $(GREMLINS_VERSION) -> $(GOBIN)"
+	@GOBIN=$(GOBIN) GOTOOLCHAIN=auto go install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
 
 tools-check:
 	@test -x "$(GOLANGCI)" || { echo "golangci-lint not found at $(GOLANGCI) — run 'make setup'"; exit 1; }
