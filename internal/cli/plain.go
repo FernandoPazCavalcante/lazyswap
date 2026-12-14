@@ -27,15 +27,16 @@ func ask(label string) string {
 // Keep visible questions separate from masked input. Only the two entry
 // points below construct a menu backed by the real terminal.
 type plainMenu struct {
-	ask    func(string) string
-	hidden func(int, string) (string, error)
+	checkLocal func() bool
+	ask        func(string) string
+	hidden     func(int, string) (string, error)
 }
 
 func plain() int {
 	if !interactive() {
 		return die("Open a terminal to use the guided menu. For scripts, run lazyswap help advanced.")
 	}
-	return (plainMenu{ask: ask, hidden: promptHidden}).run()
+	return (plainMenu{ask: ask, hidden: promptHidden, checkLocal: mcp.CheckLocal}).run()
 }
 
 func (m plainMenu) run() int {
@@ -57,7 +58,7 @@ func (m plainMenu) run() int {
 		case "6":
 			printTopic("ai")
 			if m.ask("Test the local server? [y/N]") == "y" {
-				fmt.Println("Local read-only server ready:", mcp.CheckLocal())
+				fmt.Println("Local read-only server ready:", m.checkLocal())
 			}
 		case "7":
 			m.wallet(false)

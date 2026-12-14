@@ -2,6 +2,8 @@
 # nightly CI passes --threshold-efficacy 50; the PR job runs report-only.
 unleash:
   workers: 0
+  # Cap each mutant test process group, including the Go compiler and linker.
+  test-memory-limit: "1500M"
   output: "mutation-results.json"
   exclude-files:
     - "_test\\.go$"

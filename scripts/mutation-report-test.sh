@@ -12,8 +12,11 @@ export BASE_SHA="$(git rev-parse HEAD)" GITHUB_STEP_SUMMARY="$tmp/summary"
 
 # Match the pinned Gremlins JSON schema and verify the command budget.
 timeout() {
-  [[ "$*" == "--kill-after=10s 5m gremlins unleash --diff $BASE_SHA --output=mutation-results.json" ]] || return 88
-  echo '{"test_efficacy":75,"mutants_killed":3,"mutants_lived":1}' > mutation-results.json
+  [[ "$*" == "--kill-after=10s 5m gremlins unleash --diff $BASE_SHA --test-selection --map-workers 2 --output=mutation-results.json" ]] || return 88
+  cat > mutation-results.json <<'JSON'
+{"test_efficacy":75,"mutants_killed":3,"mutants_lived":1,
+ "files":[{"mutations":[{"status":"TIMED OUT"},{"status":"ERRORED"},{"status":"LIVED"}]}]}
+JSON
   return "${RESULT:-0}"
 }
 export -f timeout
@@ -25,6 +28,7 @@ echo 'package example' > example.go
 git add example.go
 bash "$report"
 grep -q '75% efficacy, 3 killed, 1 lived' summary
+grep -q '1 timed out, 1 errored' summary
 RESULT=124 bash "$report" >/dev/null
 grep -q 'incomplete after 5 minutes' summary
 status=0

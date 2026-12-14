@@ -18,9 +18,11 @@ Notes:
 - `internal/tui` is excluded from the coverage denominator (View()/layout is
   never tested, per CLAUDE.md) — its Update logic still runs in `go test ./...`
   but `.gremlins.yaml` excludes TUI files from mutation testing.
-- Mutation tool: gremlins v0.8.0 (`make setup-gremlins`). The CI report
-  marks timeouts as incomplete. If a Go upgrade breaks it, fallbacks in order:
-  build gremlins from master → avito-tech/go-mutesting.
+- Mutation tool: gremlins v0.8.0 (`make setup-gremlins`). The PR job maps
+  tests to changed lines and reports incomplete runs after five minutes.
+  Nightly runs the full suite. On Linux, each mutant has a 1500 MiB budget
+  including the Go compiler and linker. If a Go upgrade breaks Gremlins,
+  try building it from master, then try avito-tech/go-mutesting.
 - `release.yml` (semantic-release on master push) runs independently of CI —
   a red `ci.yml` does NOT block a release by itself. The compensating control
   is a GitHub branch-protection rule on master requiring the `ci.yml` checks;

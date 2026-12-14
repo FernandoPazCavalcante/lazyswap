@@ -26,8 +26,32 @@ func scriptedMenu(t *testing.T, answers, hidden []string) plainMenu {
 		}
 	})
 	return plainMenu{
+		checkLocal: func() bool {
+			t.Fatal("unexpected MCP server check")
+			return false
+		},
 		ask:    func(label string) string { return next(&answers, label) },
 		hidden: func(_ int, label string) (string, error) { return next(&hidden, label), nil },
+	}
+}
+
+func TestPlainServerCheckRequiresConsent(t *testing.T) {
+	for _, answer := range []string{"", "n", "y"} {
+		menu := scriptedMenu(t, []string{"6", answer, "0"}, nil)
+		calls := 0
+		menu.checkLocal = func() bool {
+			calls++
+			return true
+		}
+		out, code := captureStdout(t, menu.run)
+		want := 0
+		if answer == "y" {
+			want = 1
+		}
+		shown := strings.Contains(out, "Local read-only server ready: true")
+		if code != 0 || calls != want || shown != (want == 1) {
+			t.Errorf("answer %q: code=%d, checks=%d, result shown=%t", answer, code, calls, shown)
+		}
 	}
 }
 

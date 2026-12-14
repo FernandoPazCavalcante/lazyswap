@@ -8,9 +8,15 @@ if git diff --quiet "$base" -- '*.go' ':!*_test.go'; then
   exit 0
 fi
 
-if timeout --kill-after=10s 5m gremlins unleash --diff "$BASE_SHA" --output=mutation-results.json; then
+# Avoid repeating every package test (including keystore encryption) for each
+# mutant. Gremlins falls back to the package suite when its map is incomplete.
+if timeout --kill-after=10s 5m gremlins unleash --diff "$BASE_SHA" \
+    --test-selection --map-workers 2 --output=mutation-results.json; then
   jq -r 'if .mutants_killed + .mutants_lived > 0 then
-    "Changed lines: \((.test_efficacy * 100 | round) / 100)% efficacy, \(.mutants_killed) killed, \(.mutants_lived) lived."
+    [.files[]?.mutations[]?.status] as $statuses |
+    ($statuses | map(select(. == "TIMED OUT")) | length) as $timeouts |
+    ($statuses | map(select(. == "ERRORED")) | length) as $errors |
+    "Changed lines: \((.test_efficacy * 100 | round) / 100)% efficacy, \(.mutants_killed) killed, \(.mutants_lived) lived, \($timeouts) timed out, \($errors) errored."
   else "No mutations scored on changed lines." end' mutation-results.json >> "$GITHUB_STEP_SUMMARY"
 else
   status=$?

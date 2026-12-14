@@ -22,8 +22,13 @@ func (p inputPolicy) canAsk() bool { return !p.disabled && Interactive() }
 func arguments(args []string) ([]string, inputPolicy) {
 	var p inputPolicy
 	out := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
+	literal := false
+	for i, arg := range args {
+		if literal {
+			out = append(out, arg)
+			literal = false
+			continue
+		}
 		if arg == "--" {
 			out = append(out, args[i:]...)
 			break
@@ -38,10 +43,7 @@ func arguments(args []string) ([]string, inputPolicy) {
 		}
 		switch strings.TrimLeft(arg, "-") {
 		case "keystore", "address", "wallet", "chain", "slippage", "id", "change", "direction", "token", "max-usd", "max-usd-total", "version":
-			if i+1 < len(args) {
-				i++
-				out = append(out, args[i])
-			}
+			literal = true
 		}
 	}
 	return out, p

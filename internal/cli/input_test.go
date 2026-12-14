@@ -3,6 +3,7 @@ package cli
 import (
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,9 +27,22 @@ func call(t *testing.T, args ...string) (string, string, int) {
 }
 
 func TestNoInputPreservesValues(t *testing.T) {
-	args, p := arguments([]string{"wallets", "export", "--keystore", "--no-input"})
-	if p.disabled || len(args) != 4 {
-		t.Fatal("consumed a file name")
+	for _, tc := range []struct {
+		in, want string
+		disabled bool
+	}{
+		{"wallets export --keystore --no-input", "wallets export --keystore --no-input", false},
+		{"--address --no-input --no-input", "--address --no-input", true},
+		{"--chain -- --no-input", "--chain --", true},
+		{"--chain bsc --wallet --no-input -- --no-input", "--chain bsc --wallet --no-input -- --no-input", false},
+		{"--no-input --keystore", "--keystore", true},
+		{"-- --no-input", "-- --no-input", false},
+		{"--no-input --no-input", "", true},
+	} {
+		got, policy := arguments(strings.Fields(tc.in))
+		if policy.disabled != tc.disabled || !slices.Equal(got, strings.Fields(tc.want)) {
+			t.Errorf("%q: got %q, disabled=%t, want %q, disabled=%t", tc.in, got, policy.disabled, tc.want, tc.disabled)
+		}
 	}
 	if (inputPolicy{disabled: true}).canAsk() {
 		t.Fatal("input policy ignored")
