@@ -50,6 +50,7 @@ type Item struct {
 }
 
 func (i Item) FilterValue() string { return i.Symbol }
+
 func (i Item) Title() string {
 	usd := i.USDValue
 	if usd == "" {
@@ -57,6 +58,7 @@ func (i Item) Title() string {
 	}
 	return fmt.Sprintf("%-8s %14s   %s", i.Symbol, i.Balance, usd)
 }
+
 func (i Item) Description() string { return "" }
 
 func (i Item) toTokenInfo() swap.TokenInfo {
@@ -104,7 +106,7 @@ func New(providers ...Provider) Model {
 
 	return Model{
 		providers: providers,
-		tokens:    newList("Swap to BTC — choose source"),
+		tokens:    newList("Choose a token to compare"),
 		amount:    amt,
 		addr:      addr,
 		state:     stateForm,
@@ -177,6 +179,7 @@ func (m Model) Capturing() bool {
 func newList(title string) list.Model {
 	l := list.New(nil, theme.ListDelegate{}, 40, 6)
 	l.Title = title
+	l.DisableQuitKeybindings()
 	l.SetShowHelp(false)
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(false)

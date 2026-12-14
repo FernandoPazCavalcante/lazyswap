@@ -50,6 +50,7 @@ type Model struct {
 
 	cursor  row
 	editing bool
+	invalid bool
 	input   textinput.Model
 
 	focused       bool
@@ -135,20 +136,24 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 func (m Model) handleEditingKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	switch k.Type {
 	case tea.KeyEnter:
-		m.editing = false
-		m.input.Blur()
-		v, err := strconv.ParseFloat(strings.TrimSpace(m.input.Value()), 64)
-		if err != nil || v < 0 || v > 100 {
+		v, err := strconv.ParseFloat(strings.Replace(strings.TrimSpace(m.input.Value()), ",", ".", 1), 64)
+		if err != nil || !(v >= 0 && v <= 100) {
+			m.invalid = true
 			return m, nil // reject invalid; keep the prior value
 		}
+		m.editing = false
+		m.invalid = false
+		m.input.Blur()
 		m.slippage = v
 		return m, func() tea.Msg { return SlippageChangedMsg{Value: v} }
 	case tea.KeyEsc:
+		m.invalid = false
 		m.editing = false
 		m.input.Blur()
 		return m, nil
 	}
 	var cmd tea.Cmd
+	m.invalid = false
 	m.input, cmd = m.input.Update(k)
 	return m, cmd
 }
@@ -156,7 +161,7 @@ func (m Model) handleEditingKey(k tea.KeyMsg) (Model, tea.Cmd) {
 // View renders the bordered settings list.
 func (m Model) View() string {
 	rows := []string{
-		m.renderRow(rowSlippage, "Slippage tolerance",
+		m.renderRow(rowSlippage, "Price tolerance (slippage)",
 			strconv.FormatFloat(m.slippage, 'f', -1, 64)+"%  —  Enter to edit"),
 		m.renderRow(rowNetwork, "Network",
 			m.chainName+"  —  Enter to switch"),
@@ -165,9 +170,15 @@ func (m Model) View() string {
 	}
 	if m.editing {
 		editor := theme.Border(true).Padding(0, 1).Render(m.input.View())
-		rows = append(rows, "", editor)
+		rows = append(rows, "", editor, "Maximum price change, in percent.", "Enter Save   Esc Cancel")
+		if m.invalid {
+			rows = append(rows, theme.Error().Render("Use 0 to 100, e.g. 0.5."))
+		}
 	}
 
+	if !m.editing {
+		rows = append(rows, "", "f  Set selected wallet as default", "p  Data location   X  Reset preferences")
+	}
 	inner := lipgloss.JoinVertical(lipgloss.Left, rows...)
 	w, h := m.width-2, m.height-2
 	if w < 1 {

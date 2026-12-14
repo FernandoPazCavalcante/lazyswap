@@ -16,6 +16,11 @@ func (m Model) handleNormalKey(k tea.KeyMsg) (Model, tea.Cmd, bool) {
 	// When the active tab is editing a text field, keys go straight to it
 	// before any global shortcut runs — otherwise letters like the 'c' in a
 	// bech32 BTC address would be swallowed by create/delete/import/swap.
+	m.notice = ""
+	if m.focus == focusRight && m.activeTab == tabAlerts && m.alerts.Confirming() {
+		next, cmd := m.routeToActiveTab(k)
+		return next, cmd, true
+	}
 	if m.focus == focusRight && m.capturingInput() {
 		next, cmd := m.routeToActiveTab(k)
 		return next, cmd, true
@@ -30,12 +35,25 @@ func (m Model) handleNormalKey(k tea.KeyMsg) (Model, tea.Cmd, bool) {
 	if next, cmd, handled := m.handleTabSwitchKey(k); handled {
 		return next, cmd, true
 	}
+	if next, cmd, handled := m.shortcuts(k); handled {
+		return next, cmd, true
+	}
 	if next, cmd, handled := m.handleWalletKey(k); handled {
 		return next, cmd, true
 	}
+	return m.actionKey(k)
+}
+
+func (m Model) actionKey(k tea.KeyMsg) (Model, tea.Cmd, bool) {
 	switch k.String() {
 	case "r":
-		return m, m.balancesCmdForCurrent(), true
+		if m.activeTab == tabAlerts && m.focus == focusRight {
+			refresh := m.alertsRefreshCmd()
+			return m, refresh, true
+		}
+		m.errMsg = ""
+		refresh := m.loadBalances(true)
+		return m, refresh, true
 	case "a":
 		if m.activeTab == tabTokens {
 			next, cmd := m.addSelectedTokenToAlerts()
@@ -65,7 +83,7 @@ func (m Model) handleWalletKey(k tea.KeyMsg) (Model, tea.Cmd, bool) {
 		m.mode = modeConfirmCreate
 		return m, nil, true
 	case "d":
-		if m.current != nil {
+		if m.current != nil && m.focus == focusLeft {
 			m.mode = modeConfirmDelete
 		}
 		return m, nil, true
@@ -73,8 +91,11 @@ func (m Model) handleWalletKey(k tea.KeyMsg) (Model, tea.Cmd, bool) {
 		next, cmd := m.openImportOverlay()
 		return next, cmd, true
 	case "b":
-		next, cmd := m.openRevealOverlay()
-		return next, cmd, true
+		if m.current != nil {
+			m.mode = modeBackup
+			m.choice = 0
+		}
+		return m, nil, true
 	case "s":
 		next, cmd := m.openSwapOverlay()
 		return next, cmd, true
@@ -93,10 +114,13 @@ func (m Model) handleTabSwitchKey(k tea.KeyMsg) (Model, tea.Cmd, bool) {
 	if err != nil || !m.tabExists(n) {
 		return m, nil, false
 	}
+	m.errMsg = ""
+	m.notice = ""
 	m.activeTab = tab(n)
 	m.focus = focusRight
 	m.applyFocusStyles()
-	return m, m.onTabActivated(), true
+	refresh := m.onTabActivated()
+	return m, refresh, true
 }
 
 func (m Model) openImportOverlay() (Model, tea.Cmd) {
@@ -107,16 +131,19 @@ func (m Model) openImportOverlay() (Model, tea.Cmd) {
 }
 
 func (m Model) openSwapOverlay() (Model, tea.Cmd) {
-	if m.current == nil || m.flowSvc == nil || m.balSvc == nil {
+	if m.current == nil || m.flowSvc == nil || m.balSvc == nil || m.switching {
+		m.errMsg = "Select a wallet and wait for the network before swapping."
 		return m, nil
 	}
 	cached, ok := m.balanceCache[m.current.Address]
-	if !ok || len(cached) == 0 {
-		m.errMsg = "swap: balances not loaded — press 'r' to refresh"
+	if !ok || len(cached) == 0 || m.balanceErr[m.current.Address] {
+		m.errMsg = "Balances unavailable. Press r to refresh before swapping."
 		return m, nil
 	}
 	m.errMsg = ""
 	m.swap = swapoverlay.New(cached, m.balSvc.Chain())
+	m.swap.StartAfter(m.swapRequest)
+	m.swap.SetContext(m.current.Address, m.chainName(), m.chainKey)
 	m.swap.SetSize(m.width, m.height)
 	m.mode = modeSwap
 	return m, m.swap.Init()
@@ -127,7 +154,7 @@ func (m Model) copyCurrentAddress() (Model, tea.Cmd) {
 		return m, nil
 	}
 	if err := clipboard.WriteAll(m.current.Address); err != nil {
-		m.errMsg = "copy: " + err.Error()
+		m.errMsg = "Copy unavailable. Press Enter in Wallets for the full address."
 		m.notice = ""
 	} else {
 		m.errMsg = ""

@@ -1,5 +1,6 @@
 // Package mcp serves lazyswap to AI agents over the Model Context Protocol
-// (stdio transport). Read-only by default; swap_execute is registered only
+// (stdio transport). Settings are writable unless ReadOnly is set.
+// swap_execute is registered only
 // when trading is explicitly enabled and is guarded by a per-swap USD cap and
 // an optional chain allowlist.
 //
@@ -27,6 +28,7 @@ import (
 
 // Options configure the MCP server surface.
 type Options struct {
+	ReadOnly     bool
 	AllowTrading bool     // register swap_execute
 	MaxUSD       float64  // per-swap USD cap; required > 0 when AllowTrading
 	MaxUSDTotal  float64  // cumulative USD budget for the server's lifetime; 0 = same as MaxUSD
@@ -81,6 +83,9 @@ func (s *server) reserve(amountUSD float64) (remaining float64, ok bool) {
 // Run validates options, opens the wallet DAO and serves MCP over stdio until
 // ctx is cancelled or the client disconnects.
 func Run(ctx context.Context, opts Options) error {
+	if opts.ReadOnly && opts.AllowTrading {
+		return errors.New("--read-only cannot be combined with --allow-trading")
+	}
 	if opts.AllowTrading && opts.MaxUSD <= 0 {
 		return errors.New("--allow-trading requires --max-usd > 0")
 	}

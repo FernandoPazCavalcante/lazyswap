@@ -28,7 +28,7 @@ func runSet(args []string) int {
 	}
 
 	fd := int(os.Stdin.Fd())
-	if !term.IsTerminal(fd) {
+	if !term.IsTerminal(fd) || !term.IsTerminal(int(os.Stderr.Fd())) {
 		return die("set password must run in a terminal")
 	}
 	fmt.Fprint(os.Stderr, "Password: ")

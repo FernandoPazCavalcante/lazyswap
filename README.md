@@ -14,7 +14,7 @@ PancakeSwap).
 
 ## Highlights
 
-- **BTC quotes.** The Swap BTC tab compares LI.FI and NEAR Intents estimates
+- **BTC quotes.** The Bitcoin quotes tab compares LI.FI and NEAR Intents estimates
   from Ethereum and BNB Chain. LI.FI can estimate before you enter a BTC
   address. NEAR Intents requires a Bitcoin mainnet recipient. These providers
   support quote review only. THORChain is disabled.
@@ -38,7 +38,7 @@ PancakeSwap).
 
 ## Usage
 
-Launch the TUI, or drive everything from the command line.
+Open the terminal app or use the CLI for scripts and one-off requests.
 
 ![lazyswap demo](docs/demo.gif)
 
@@ -53,10 +53,80 @@ lazyswap wallets export --keystore ~/backup.json  # encrypted keystore for MetaM
 lazyswap config show              # print current chain / slippage / default wallet
 lazyswap mcp                      # serve the MCP server for AI agents (stdio)
 lazyswap update                   # replace this binary with the newest release
-lazyswap help                     # full command reference
+lazyswap help                     # tasks and examples
 ```
 
 Set `LAZYSWAP_PASSWORD` to skip the interactive password prompt when scripting.
+
+### Terminal controls
+
+| Goal | Action |
+| --- | --- |
+| Navigate | Tab switches panels. Arrows move the cursor. Enter selects. Esc goes back. Press ? for help. |
+| Select a wallet | Browse without changing the default. Press 3 then f to save the current wallet as the default for scripts and agents. |
+| Back up | Press b and choose recovery words or encrypted file. Both require a local password check. |
+| Review a swap | Press s, select source and destination, enter a USD amount and check wallet, network, minimum and approval. Go back is selected first. |
+| Manage alerts | Press 2, R to register, t to link, r to refresh, T to test and a to create. Alerts never sell. Stop loss is unavailable. |
+| Compare Bitcoin estimates | Press 4. Bitcoin execution is unavailable. |
+| Connect an agent | Press 5. Choose Claude Code, Codex or another MCP client. |
+| Settings | Press 3 to change network or price tolerance, p for the data folder or X to reset preferences. |
+
+Run `lazyswap --plain` for a linear text menu or `lazyswap --mouse` to
+enable panel clicks and wheel scrolling. Use 80 columns by 24 rows or
+more for backup and swap review. If you delete the default wallet,
+choose a replacement explicitly. Scripts referencing the missing default
+fail instead of silently selecting a different address.
+
+### Automation
+
+Pass `--no-input` before the command or after its arguments to turn off
+all prompts, including password and transaction confirmation. It never
+implies `--yes`. Missing credentials or confirmation produce exit 1.
+The TUI, mouse and linear menu require an interactive terminal. The
+`set password` shell helper reads from a terminal and sends prompts to
+terminal stderr while the shell captures stdout.
+
+```bash
+lazyswap --no-input config show --json
+lazyswap wallets list --json --no-input
+lazyswap --no-input mcp --check --json
+```
+
+
+```bash
+lazyswap help advanced
+lazyswap completion bash                 # also zsh and fish
+lazyswap config path
+lazyswap config show --json
+lazyswap wallets list --json
+lazyswap wallets create --keystore ~/new-wallet.json --json
+lazyswap swap 5 BNB USDT --chain bsc --quote-only --json
+lazyswap btc quote 5 BNB --json
+lazyswap alerts list --json
+lazyswap alerts status --json
+```
+
+New JSON responses have a top-level `version` of 1. Check the process exit
+code before consuming them. Diagnostics go to stderr. Existing text
+commands remain available. Use `lazyswap help <topic>` for task-specific
+help in scripts. `lazyswap config reset --yes` resets only network,
+tolerance and default wallet. It preserves wallet data and alert credentials.
+
+For unattended creation, supply `LAZYSWAP_PASSWORD` and a different
+`LAZYSWAP_KEYSTORE_PASSPHRASE` through your secret manager. A fresh
+store uses the first password for local encryption. This command writes
+a new encrypted keystore before saving the wallet, returns its address
+and never prints a seed. The file restores a single signing key. Save
+the recovery words separately if you need to restore the seed.
+
+`swap --interactive` defaults to preview. The normal CLI still requires
+an unlocked wallet even for quote-only mode. Interactive confirmation
+rechecks the reviewed terms within one minute and rejects a changed
+input or a fresh estimate below the original minimum. A pending approval
+can require a separate transaction. Check activity before retrying an
+unconfirmed send. The existing `--yes` execution path remains available.
+Use `help alerts` for registration, linking, tests and removal. A link
+contains a temporary private token. Keep it out of logs.
 
 ### Backing up a wallet
 
@@ -75,26 +145,38 @@ anything up. The 12-word recovery phrase does.
   import it. The phrase restores the wallet anywhere that speaks BIP-39, at
   derivation path `m/44'/60'/0'/0/0`.
 
-## MCP server (AI agents)
+## AI-assisted review
 
-`lazyswap mcp` serves your wallet to AI agents (Claude Code, Cursor, …) over
-the Model Context Protocol on stdio. **Read-only by default**: agents can list
-chains and wallets, fetch balances, quote swaps, and read/write settings — but
-not trade.
+Press `5` in the app or use `lazyswap help ai`. Choose your client and
+press Enter to copy its command. Run the matching line in a separate
+terminal where the client and LazySwap are installed.
 
 ```bash
-claude mcp add lazyswap -- lazyswap mcp        # register with Claude Code
+codex mcp add lazyswap -- lazyswap mcp --read-only
+claude mcp add --transport stdio lazyswap -- lazyswap mcp --read-only
 ```
 
-Or in `.mcp.json`:
+For a different MCP client, use `lazyswap` as the command and
+`["mcp", "--read-only"]` as the arguments. If your client cannot find the
+executable, supply the absolute path printed by the installer.
 
-```json
-{
-  "mcpServers": {
-    "lazyswap": { "command": "lazyswap", "args": ["mcp"] }
-  }
-}
-```
+Press `t` or run `lazyswap mcp --check --json` to start a temporary local
+server over standard input and output and check the five read tools.
+This checks the binary only. Open the client and ask it to run
+`get_settings` and `get_wallets`. Confirm the chain and default wallet.
+For example, ask “Use swap_quote for 5 USD of BNB to USDT on BSC with
+this test address. Show the wallet, minimum output and slippage.”
+The other read tools are `list_chains` and `get_balances`.
+
+Never put a password, private key or recovery phrase in a prompt. Wallet
+addresses, balances and quotes are visible to a connected client.
+Read-only permissions apply to this MCP server. A client with independent
+shell or filesystem access has its own permissions.
+
+The existing `lazyswap mcp` command also exposes `set_settings` for
+compatibility. It waits for a client and writes only protocol messages to
+stdout. The recommended `--read-only` mode removes settings writes and
+rejects `--allow-trading`.
 
 To let an agent actually execute swaps, opt in explicitly:
 
@@ -167,11 +249,10 @@ Needs **Go 1.26+**. The build is cgo-free, so no C toolchain is required.
 
 ### First run
 
-Run `lazyswap` (if you installed with Go, make sure `$GOBIN` is on your
-`PATH`). **No wallet is created for you:** press `c` in the TUI, write down the
-12-word recovery phrase it shows you, and confirm two of its words — the wallet
-is only saved after that, so you cannot end up funding a wallet whose phrase you
-never saw. Press Esc instead and nothing is written.
+Run `lazyswap` in Terminal. Choose and repeat your local password.
+Select Create, Import, Connect AI or Explore. Create asks you to write
+down 12 recovery words and confirm two. Esc discards an unfinished wallet.
+Your local password remains set. Use test wallets only during beta.
 
 Your private key is encrypted with AES-256-GCM under a PBKDF2-derived key
 (100k iterations) and never leaves the box in plaintext. Data lives in
@@ -233,8 +314,7 @@ Stated plainly, so you can rule it out quickly:
   encrypted file on disk.
 - **Two mainnets, two DEXes, V2 routers only.** Ethereum and BSC, via Uniswap V2
   and PancakeSwap. No V3, no aggregation.
-- **EVM → BTC only** on the cross-chain path, and its 3% slippage tolerance is
-  not yet configurable.
+- **Bitcoin estimates only.** The active providers cannot send BTC.
 - **No Windows build.** Linux and macOS.
 - **Not audited.** See [SECURITY.md](SECURITY.md) for the known weaknesses,
   written down by the author rather than left to be discovered.

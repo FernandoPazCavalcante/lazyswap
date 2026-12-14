@@ -92,7 +92,7 @@ func loadDefaultWallet(dao *wallet.DAO, s *Settings) error {
 
 // SetSlippage persists the slippage tolerance (validated 0–100).
 func SetSlippage(dao *wallet.DAO, v float64) error {
-	if v < 0 || v > 100 {
+	if !(v >= 0 && v <= 100) {
 		return errBadSlippage
 	}
 	return dao.SetConfig(keySlippage, strconv.FormatFloat(v, 'f', -1, 64))

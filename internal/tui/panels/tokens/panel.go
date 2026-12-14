@@ -30,6 +30,7 @@ const (
 type Item struct{ B balance.TokenBalance }
 
 func (i Item) FilterValue() string { return i.B.Symbol }
+
 func (i Item) Title() string {
 	usd := i.B.USDValue
 	if usd == "" {
@@ -37,6 +38,7 @@ func (i Item) Title() string {
 	}
 	return fmt.Sprintf("%-8s %14s   %s", i.B.Symbol, i.B.Balance, usd)
 }
+
 func (i Item) Description() string { return i.B.Address }
 
 // Model owns the tokens panel state.
@@ -53,6 +55,7 @@ type Model struct {
 func New() Model {
 	l := list.New(nil, theme.ListDelegate{}, 60, 10)
 	l.Title = "Tokens"
+	l.DisableQuitKeybindings()
 	l.SetShowHelp(false)
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(false)
@@ -81,6 +84,8 @@ func (m *Model) SetSize(w, h int) {
 func (m *Model) SetFocused(b bool) { m.focused = b }
 
 func (m *Model) SetSubtitle(s string) { m.subtitle = s }
+
+func (m *Model) Reset() { m.SetLoading(); m.state = StateIdle; m.subtitle = "" }
 
 // SetLoading flips the panel to loading state and clears any prior content.
 func (m *Model) SetLoading() {
@@ -130,7 +135,7 @@ func (m Model) View() string {
 	case StateError:
 		body = theme.Error().Render("  " + m.errMsg)
 	case StateIdle:
-		body = theme.Dim().Render("  Select a wallet to view balances.")
+		body = theme.Dim().Render("  No wallets yet. Press c to create or i to import.")
 	case StateLoaded:
 		if len(m.list.Items()) == 0 {
 			body = theme.Dim().Render("  No tokens.")

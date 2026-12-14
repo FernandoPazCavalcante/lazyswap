@@ -4,6 +4,7 @@ package mainscreen
 
 import (
 	"fmt"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -35,6 +36,12 @@ const (
 	modeSwap
 	modeWalletQR
 	modeSeed
+	modeSetup
+	modeHelp
+	modeBackup
+	modeExport
+	modeReset
+	modeAlertForm
 )
 
 type focused int
@@ -53,6 +60,7 @@ const (
 	tabAlerts   tab = 2
 	tabSettings tab = 3
 	tabSwapBTC  tab = 4
+	tabAI       tab = 5
 )
 
 // app_config keys for the price-monitor account. The API key is stored
@@ -100,11 +108,19 @@ type Model struct {
 	current *walletpkg.Wallet
 
 	// defaultWallet is the persisted preferred wallet address (settings); the
-	// wallet list selects it on load and updates it when the user switches.
+	// wallet list selects it on load without changing the saved preference.
 	defaultWallet string
 
 	// Cache balances per wallet address so flipping wallets doesn't re-fetch.
-	balanceCache map[string][]balance.TokenBalance
+	balanceCache                              map[string][]balance.TokenBalance
+	balanceAt                                 map[string]time.Time
+	balanceErr                                map[string]bool
+	balanceRequest                            uint64
+	swapRequest                               uint64
+	setupDone, confirmQuit, switching, saving bool
+	choice, aiChoice                          int
+	export                                    exportForm
+	alert                                     alertForm
 
 	width, height int
 }
@@ -154,39 +170,30 @@ func New(svc *walletpkg.Service, balSvc *balance.Service, flowSvc *swap.Flow, da
 		chainKey:      chainKey,
 		slippage:      st.Slippage,
 		defaultWallet: st.DefaultWallet,
-		balanceCache:  make(map[string][]balance.TokenBalance),
+		balanceAt:     map[string]time.Time{}, balanceErr: map[string]bool{}, balanceCache: make(map[string][]balance.TokenBalance),
 	}
 }
 
 // ─── settings persistence ────────────────────────────────────────────────────
-// Write changes through to the shared settings store so the CLI reads the same
-// values. Best-effort: a failure is logged, never surfaced to the user. A nil
-// dao (tests) skips persistence.
+// Keep CLI and TUI preferences in sync. Report failures before the next action.
 
-func (m Model) persistSlippage(v float64) {
+func (m *Model) persistSlippage(v float64) {
 	if m.dao == nil {
 		return
 	}
 	if err := settings.SetSlippage(m.dao, v); err != nil {
+		m.errMsg = "Price tolerance changed only for this session. Check your data folder."
 		applog.Error("persist slippage", err)
 	}
 }
 
-func (m Model) persistChain(key string) {
+func (m *Model) persistChain(key string) {
 	if m.dao == nil {
 		return
 	}
 	if err := settings.SetChain(m.dao, key); err != nil {
+		m.errMsg = "Network changed only for this session. Check your data folder."
 		applog.Error("persist chain", err)
-	}
-}
-
-func (m Model) persistDefaultWallet(addr string) {
-	if m.dao == nil {
-		return
-	}
-	if err := settings.SetDefaultWallet(m.dao, addr); err != nil {
-		applog.Error("persist default wallet", err)
 	}
 }
 
@@ -221,6 +228,10 @@ func (m *Model) SetSize(w, h int) {
 	if rightH < 1 {
 		rightH = 1
 	}
+	if w < 80 {
+		leftW = w
+		rightW = w
+	}
 	m.panel.SetSize(leftW, bodyH)
 	m.tokens.SetSize(rightW, rightH)
 	m.alerts.SetSize(rightW, rightH)
@@ -245,7 +256,7 @@ func (m *Model) applyFocusStyles() {
 
 func (m Model) chainName() string {
 	if m.balSvc == nil {
-		return chain.Get(chain.DefaultKey).Name
+		return chain.Get(m.chainKey).Name
 	}
 	return m.balSvc.Chain().Name
 }

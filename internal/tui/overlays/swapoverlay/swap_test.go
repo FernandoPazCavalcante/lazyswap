@@ -9,6 +9,7 @@ import (
 
 	"github.com/FernandoPazCavalcante/lazyswap/internal/balance"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/chain"
+	"github.com/FernandoPazCavalcante/lazyswap/internal/safety"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/swap"
 )
 
@@ -28,9 +29,11 @@ func newOverlay(t *testing.T) Model {
 }
 
 func keyEnter() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyEnter} }
+
 func keyRune(r rune) tea.KeyMsg {
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}
 }
+
 func keyEsc() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyEsc} }
 
 func TestEscFromStepFromEmitsCancel(t *testing.T) {
@@ -155,11 +158,14 @@ func TestQuoteResultErrShownStaysInPreview(t *testing.T) {
 func TestSameTokenRefused(t *testing.T) {
 	m := newOverlay(t)
 	m, _ = m.Update(keyEnter()) // pick BNB as from
-	// First item in `to` list is also BNB (native). Hitting enter must NOT advance.
-	prev := m.step
+	for _, row := range m.to.Items() {
+		if row.(Item).Address == m.selectedFrom.Address {
+			t.Fatal("source included as destination")
+		}
+	}
 	m, _ = m.Update(keyEnter())
-	if m.step != prev {
-		t.Fatalf("same-token selection advanced step from %v to %v", prev, m.step)
+	if m.step != stepAmount || m.selectedTo.Address == m.selectedFrom.Address {
+		t.Fatal("invalid destination")
 	}
 }
 
@@ -177,5 +183,68 @@ func TestExecutionResultGoesToDone(t *testing.T) {
 	}
 	if _, ok := cmd().(CancelMsg); !ok {
 		t.Fatalf("expected CancelMsg, got %T", cmd())
+	}
+}
+
+func TestNoExecutionWhileChecking(t *testing.T) {
+	m := newOverlay(t)
+	m.step = stepPreview
+	m.quote = &swap.FlowQuote{}
+	m.riskPending = true
+	for _, k := range []tea.KeyMsg{keyEnter(), keyRune('y')} {
+		if _, cmd := m.Update(k); cmd != nil {
+			t.Fatal("submitted before risk result")
+		}
+	}
+	m.step = stepExecuting
+	if _, cmd := m.Update(keyEsc()); cmd != nil {
+		t.Fatal("lost in-flight transaction")
+	}
+}
+
+func TestInvalidInputStaysInForm(t *testing.T) {
+	m := newOverlay(t)
+	m.step = stepAmount
+	for _, s := range []string{"abc", "NaN", "Inf", "0", "-1"} {
+		m.amount.SetValue(s)
+		if _, cmd := m.Update(keyEnter()); cmd != nil {
+			t.Fatal("invalid quote", s)
+		}
+	}
+}
+
+func TestReviewNeedsExplicitDecision(t *testing.T) {
+	m := newOverlay(t)
+	m.step = stepPreview
+	m.quote = &swap.FlowQuote{}
+	m.risk = &safety.Report{Unknown: true}
+	for _, key := range []rune{'y', 'v', 'R', 'y', 'v'} {
+		var cmd tea.Cmd
+		m, cmd = m.Update(keyRune(key))
+		if cmd != nil || m.acknowledged {
+			t.Fatal("skipped the risk acknowledgement")
+		}
+	}
+	m, _ = m.Update(keyRune('R'))
+	back, _ := m.Update(keyEnter())
+	if back.step != stepAmount {
+		t.Fatal("default must go back")
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, cmd := m.Update(keyEnter())
+	if !m.Executing() || cmd == nil {
+		t.Fatal("explicit confirm missing")
+	}
+}
+
+func TestRetriesHaveDistinctIDs(t *testing.T) {
+	m := newOverlay(t)
+	m.step = stepAmount
+	m.amount.SetValue("2")
+	m, first := m.Update(keyEnter())
+	m, _ = m.Update(QuoteResultMsg{Err: errors.New("offline")})
+	m, next := m.Update(keyRune('r'))
+	if first().(QuoteRequestMsg).ID == next().(QuoteRequestMsg).ID || m.RequestID() != 2 {
+		t.Fatal("stale result could replace a new quote")
 	}
 }

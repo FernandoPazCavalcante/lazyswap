@@ -16,7 +16,7 @@ func (m Model) View() string {
 	body := m.bodyForState()
 	help := theme.Dim().Render(m.helpForState())
 	titled := lipgloss.JoinVertical(lipgloss.Left,
-		theme.Text().Bold(true).Padding(0, 1).Render("Swap BTC"),
+		theme.Text().Bold(true).Padding(0, 1).Render("Bitcoin quotes only - cannot send BTC"),
 		"",
 		body,
 		"",

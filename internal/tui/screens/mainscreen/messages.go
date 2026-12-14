@@ -9,7 +9,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/FernandoPazCavalcante/lazyswap/internal/balance"
-	"github.com/FernandoPazCavalcante/lazyswap/internal/chain"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/safety"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/swap"
 	swapbtcpanel "github.com/FernandoPazCavalcante/lazyswap/internal/tui/panels/swapbtc"
@@ -32,15 +31,21 @@ type importedMsg struct {
 }
 type deletedMsg struct{ err error }
 type balancesFetchedMsg struct {
+	request       uint64
+	chain         string
 	walletAddress string
 	balances      []balance.TokenBalance
 	err           error
 }
 type swapQuoteMsg struct {
+	id    uint64
 	quote swap.FlowQuote
 	err   error
 }
-type safetyMsg struct{ report safety.Report }
+type safetyMsg struct {
+	id     uint64
+	report safety.Report
+}
 type swapExecMsg struct{ result swap.FlowResult }
 
 // chainSwitchedMsg reports the result of re-dialing services for a new chain.
@@ -67,59 +72,36 @@ func saveConfirmedCmd(svc *walletpkg.Service, phrase string) tea.Cmd {
 		return createdMsg{w: w, err: err}
 	}
 }
+
 func importCmd(svc *walletpkg.Service, phrase string) tea.Cmd {
 	return func() tea.Msg {
 		w, err := svc.Import(phrase)
 		return importedMsg{w: w, err: err}
 	}
 }
+
 func deleteCmd(svc *walletpkg.Service, id string) tea.Cmd {
 	return func() tea.Msg {
 		return deletedMsg{err: svc.Delete(id)}
 	}
 }
 
-// quoteCmds builds the quote command plus the async safety
-// check when the destination token warrants one.
+// Finish the quote before checking risk. Both results carry the same request ID.
 func (m Model) quoteCmds(from, to swap.TokenInfo, usd string) tea.Cmd {
-	quoteCmd := quoteCmd(m.flowSvc, from, to, usd, m.current.Address, m.slippage)
-	if safety.ShouldCheck(chain.Get(m.chainKey), to) {
-		return tea.Batch(quoteCmd, safetyCmd(m.safetySvc, m.chainKey, to.Address))
-	}
-	return quoteCmd
-}
-
-// quoteCmd quotes the swap off the UI loop.
-func quoteCmd(
-	f *swap.Flow, from, to swap.TokenInfo, usd, walletAddr string, slippage float64,
-) tea.Cmd {
+	id, f, addr, slip := m.swapRequest, m.flowSvc, m.current.Address, m.slippage
 	return func() tea.Msg {
-		if f == nil {
-			return swapQuoteMsg{err: fmt.Errorf("swap service not configured")}
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		q, err := f.Quote(ctx, from, to, usd, slippage, walletAddr)
-		return swapQuoteMsg{quote: q, err: err}
+		q, err := f.Quote(ctx, from, to, usd, slip, addr)
+		return swapQuoteMsg{id: id, quote: q, err: err}
 	}
 }
 
-// safetyCmd runs the (cached, fail-closed) token risk check off the UI loop.
-func safetyCmd(svc *safety.Service, chainKey, tokenAddr string) tea.Cmd {
+func executeSwapCmd(f *swap.Flow, privateKey string, reviewed swap.ReviewedSwap) tea.Cmd {
 	return func() tea.Msg {
-		return safetyMsg{report: svc.Check(context.Background(), chainKey, tokenAddr)}
-	}
-}
-
-func executeSwapCmd(f *swap.Flow, privateKey string, from, to swap.TokenInfo, usd string, slippage float64) tea.Cmd {
-	return func() tea.Msg {
-		if f == nil {
-			return swapExecMsg{result: swap.FlowResult{Success: false, Err: "swap service not configured"}}
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
-		res := f.Execute(ctx, privateKey, from, to, usd, slippage)
-		return swapExecMsg{result: res}
+		return swapExecMsg{result: f.ExecuteReviewed(ctx, privateKey, reviewed)}
 	}
 }
 
@@ -155,15 +137,15 @@ func btcExecuteCmd(p swap.BTCProvider, f *swap.Flow, privateKey string, req swap
 // explorer-API token discovery (chain-config tokens only).
 const explorerAPIKeyEnv = "LAZYSWAP_EXPLORER_API_KEY"
 
-func fetchBalancesCmd(svc *balance.Service, address string) tea.Cmd {
+func fetchBalancesCmd(svc *balance.Service, address, network string, request uint64) tea.Cmd {
 	return func() tea.Msg {
 		if svc == nil {
-			return balancesFetchedMsg{walletAddress: address, err: fmt.Errorf("balance service not configured")}
+			return balancesFetchedMsg{request: request, chain: network, walletAddress: address, err: fmt.Errorf("balance service not configured")}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		bs, err := svc.FetchAll(ctx, address, os.Getenv(explorerAPIKeyEnv))
-		return balancesFetchedMsg{walletAddress: address, balances: bs, err: err}
+		return balancesFetchedMsg{request: request, chain: network, walletAddress: address, balances: bs, err: err}
 	}
 }
 
@@ -185,22 +167,23 @@ func switchChainCmd(chainKey string) tea.Cmd {
 	}
 }
 
-// balancesCmdForCurrent returns a tea.Cmd that fetches balances for the
-// active wallet (or uses the cache when fresh). Returns nil if no wallet is
-// selected.
-func (m *Model) balancesCmdForCurrent() tea.Cmd {
+func (m *Model) balancesCmdForCurrent() tea.Cmd { return m.loadBalances(false) }
+
+func (m *Model) loadBalances(force bool) tea.Cmd {
 	if m.current == nil {
+		m.tokens.Reset()
+		m.swapbtc.Reset()
 		return nil
 	}
 	addr := m.current.Address
 	subtitle := fmt.Sprintf("%s · %s", shortAddr(addr), m.chainName())
 	m.tokens.SetSubtitle(subtitle)
 
-	if cached, ok := m.balanceCache[addr]; ok {
-		m.tokens.SetBalances(cached)
-		m.swapbtc.SetBalances(cached)
+	if cached, ok := m.balanceCache[addr]; ok && !force {
+		m.showBalances(addr, cached)
 		return nil
 	}
+	m.balanceRequest++
 	m.tokens.SetLoading()
-	return fetchBalancesCmd(m.balSvc, addr)
+	return fetchBalancesCmd(m.balSvc, addr, m.chainKey, m.balanceRequest)
 }

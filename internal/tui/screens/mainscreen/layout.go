@@ -2,7 +2,7 @@ package mainscreen
 
 import (
 	"fmt"
-	"os"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -14,15 +14,14 @@ import (
 
 // ─── Tabs ──────────────────────────────────────────────────────────────────────
 
-// availableTabs returns the enabled right-panel tabs in display order. Mirrors
-// the FEATURES.tabs gate in src/common/features.ts. Settings (4) and Swap BTC
-// (5) are appended as their panels land in later phases.
+// availableTabs returns the right-panel tabs in shortcut order.
 func (m Model) availableTabs() []rightpanel.Tab {
 	return []rightpanel.Tab{
 		{Num: int(tabTokens), Label: "Tokens"},
 		{Num: int(tabAlerts), Label: "Alerts"},
 		{Num: int(tabSettings), Label: "Settings"},
-		{Num: int(tabSwapBTC), Label: "Swap BTC"},
+		{Num: int(tabSwapBTC), Label: "Bitcoin quotes"},
+		{Num: int(tabAI), Label: "Connect AI"},
 	}
 }
 
@@ -52,13 +51,20 @@ func (m Model) capturingInput() bool {
 
 // rightColumn renders the tab header stacked above the active tab's body.
 func (m Model) rightColumn() string {
-	header := theme.Text().Render(rightpanel.Header(int(m.activeTab), m.availableTabs()))
+	tabs := m.availableTabs()
+	bar := rightpanel.Header(int(m.activeTab), tabs)
+	if len(bar) > m.rightWidth() {
+		bar = rightpanel.Header(int(m.activeTab), []rightpanel.Tab{{Num: 1, Label: "Tokens"}, {Num: 2, Label: "Alerts"}, {Num: 3, Label: "Prefs"}, {Num: 4, Label: "BTC"}, {Num: 5, Label: "AI"}})
+	}
+	header := theme.Text().MaxWidth(m.rightWidth()).Render(bar)
 	return lipgloss.JoinVertical(lipgloss.Left, header, m.activeTabView())
 }
 
 // activeTabView returns the View of whichever tab is currently selected.
 func (m Model) activeTabView() string {
 	switch m.activeTab {
+	case tabAI:
+		return m.aiView()
 	case tabAlerts:
 		return m.alerts.View()
 	case tabSettings:
@@ -93,7 +99,40 @@ func (m *Model) onTabActivated() tea.Cmd {
 
 // ─── View ────────────────────────────────────────────────────────────────────
 
+func (m Model) sizeWarning() string {
+	if m.width == 0 {
+		return ""
+	}
+	w, h := 48, 16
+	switch m.mode {
+	case modeSeed, modeSwap:
+		w, h = 80, 24
+	}
+	if m.width >= w && m.height >= h {
+		return ""
+	}
+	if m.confirmQuit {
+		return "Discard changes and quit?\ny Quit   Esc Keep editing"
+	}
+	return fmt.Sprintf("Enlarge to %d x %d or run lazyswap --plain.\nCtrl+C Quit", w, h)
+}
+
 func (m Model) View() string {
+	if msg := m.sizeWarning(); msg != "" {
+		return msg
+	}
+	if m.confirmQuit {
+		return m.dialog("Discard changes and quit?", "y Quit    Esc Keep editing")
+	}
+	if m.switching {
+		return m.dialog("Switching network...", "Please wait.")
+	}
+	if m.saving {
+		return m.dialog("Updating wallets...", "Please wait.")
+	}
+	if m.mode >= modeSetup {
+		return m.dialogContent()
+	}
 	if m.mode == modeImport {
 		return m.imp.View()
 	}
@@ -107,7 +146,17 @@ func (m Model) View() string {
 		return m.seed.View()
 	}
 
+	return m.dashboard()
+}
+
+func (m Model) dashboard() string {
 	body := lipgloss.JoinHorizontal(lipgloss.Top, m.panel.View(), m.rightColumn())
+	if m.width < 80 {
+		body = m.panel.View()
+		if m.focus == focusRight {
+			body = m.rightColumn()
+		}
+	}
 
 	if m.mode == modeConfirmCreate || m.mode == modeConfirmDelete {
 		var prompt string
@@ -118,7 +167,7 @@ func (m Model) View() string {
 			if m.current == nil {
 				prompt = ""
 			} else {
-				prompt = fmt.Sprintf("Delete wallet %s? (y/n)", shortAddr(m.current.Address))
+				prompt = fmt.Sprintf("Remove %s from this device?\nYou need your backup to restore it.\ny Remove   Esc Cancel", shortAddr(m.current.Address))
 			}
 		}
 		overlay := theme.Border(true).
@@ -142,7 +191,10 @@ func (m Model) View() string {
 	}
 	status := m.renderStatusBar()
 
-	return lipgloss.JoinVertical(lipgloss.Left, body, errLine, status)
+	if errLine == "" {
+		errLine = theme.Dim().Render(m.actions())
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, body, lipgloss.NewStyle().MaxWidth(m.width).Render(errLine), status)
 }
 
 // walletQRView renders the full-screen, centered overlay showing the active
@@ -162,7 +214,10 @@ func (m Model) walletQRView() string {
 		qr = theme.Text().Render(q.ToSmallString(true))
 	}
 
-	status := theme.Dim().Render("c: copy   esc: close")
+	if m.height < lipgloss.Height(qr)+9 || m.width < 60 {
+		qr = "Enlarge the window to show the QR code."
+	}
+	status := theme.Dim().Render("c Copy   Esc Close")
 	if m.walletCopyStatus != "" {
 		status = theme.Text().Bold(true).Render(m.walletCopyStatus)
 	}
@@ -175,44 +230,45 @@ func (m Model) walletQRView() string {
 		"",
 		status,
 	)
-	box := theme.Border(true).Padding(1, 3).Render(content)
+	box := theme.Border(true).Width(min(m.width-2, 62)).Padding(1, 1).Render(content)
 	if m.width > 0 && m.height > 0 {
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 	}
 	return box
 }
 
-// renderStatusBar returns the bottom hint line, mirroring TS status-bar.ts.
+func (m Model) rightWidth() int {
+	if m.width < 80 {
+		return m.width
+	}
+	return m.width - m.width/3
+}
+
+func (m Model) actions() string {
+	if m.focus == focusLeft {
+		return " c Create   i Import   b Backup & export   d Delete   Enter Address"
+	}
+	switch m.activeTab {
+	case tabAlerts:
+		return " R Register   a New alert   t Telegram   r Refresh"
+	case tabAI:
+		return " c Copy command   t Test server"
+	case tabSettings:
+		return " Enter Select   f Set default   p Data location"
+	case tabSwapBTC:
+		return " Quotes only. No Bitcoin will be sent."
+	}
+	return " s Swap   r Refresh   a Alert   y Copy address"
+}
+
 func (m Model) renderStatusBar() string {
-	api := "off"
-	if os.Getenv(explorerAPIKeyEnv) != "" {
-		api = "on"
+	focus := "Wallets"
+	if m.focus == focusRight {
+		focus = m.availableTabs()[int(m.activeTab)-1].Label
 	}
-
-	var hint string
-	switch m.mode {
-	case modeConfirmCreate, modeConfirmDelete:
-		hint = "y: confirm  |  n/Esc: cancel"
-	case modeImport:
-		hint = "Enter: import  |  Esc: cancel"
-	case modeSwap:
-		hint = "Esc: back"
-	case modeWalletQR:
-		hint = "c: copy  |  Esc: close"
-	case modeSeed:
-		hint = "Esc: close"
-	default:
-		switch m.focus {
-		case focusLeft:
-			hint = fmt.Sprintf("Tab: focus  |  c/d/i  b:backup  y:copy  |  j/k  |  ^C  |  API:%s", api)
-		case focusRight:
-			hint = fmt.Sprintf("Tab: focus  |  s:swap  r:refresh  y:copy  |  j/k  |  ^C  |  API:%s", api)
-		}
+	hint := strings.Join([]string{"> " + focus, "Up/Down Move", "Tab Focus", "1-5 Tabs", "? Help", "Ctrl+C Quit"}, "  ")
+	if m.width < lipgloss.Width(hint) {
+		hint = "> " + focus + "  Tab Focus  ? Help  ^C Quit"
 	}
-
-	style := theme.Dim()
-	if m.width > 0 {
-		style = style.Width(m.width)
-	}
-	return style.Render(" " + hint)
+	return theme.Dim().MaxWidth(m.width).Render(hint)
 }

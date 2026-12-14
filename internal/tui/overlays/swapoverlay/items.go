@@ -24,6 +24,7 @@ type Item struct {
 }
 
 func (i Item) FilterValue() string { return i.Symbol }
+
 func (i Item) Title() string {
 	usd := i.USDValue
 	if usd == "" {
@@ -31,6 +32,7 @@ func (i Item) Title() string {
 	}
 	return fmt.Sprintf("%-8s %14s   %s", i.Symbol, i.Balance, usd)
 }
+
 func (i Item) Description() string {
 	if i.Owned {
 		return ""
@@ -133,20 +135,8 @@ func contains(owned map[string]balance.TokenBalance, addr string) bool {
 // ─── list helpers ────────────────────────────────────────────────────────────
 
 func newList(title string, items []list.Item) list.Model {
-	delegate := list.NewDefaultDelegate()
-	delegate.ShowDescription = true
-	delegate.SetSpacing(0)
-
-	dim := lipgloss.NewStyle().Foreground(theme.YellowDim).Padding(0, 0, 0, 2)
-	// Selected rows use the shared YellowSel highlight block (matches the
-	// Settings / Wallets / Tokens selection style).
-	sel := lipgloss.NewStyle().Foreground(theme.Yellow).Background(theme.YellowSel).Padding(0, 0, 0, 2).Bold(true)
-	delegate.Styles.NormalTitle = dim
-	delegate.Styles.SelectedTitle = sel
-	delegate.Styles.NormalDesc = lipgloss.NewStyle().Foreground(theme.YellowDim).Padding(0, 0, 0, 2)
-	delegate.Styles.SelectedDesc = lipgloss.NewStyle().Foreground(theme.YellowDim).Background(theme.YellowSel).Padding(0, 0, 0, 2)
-
-	l := list.New(items, delegate, 60, 10)
+	l := list.New(items, theme.ListDelegate{}, 60, 10)
+	l.DisableQuitKeybindings()
 	l.Title = title
 	l.SetShowHelp(false)
 	l.SetShowStatusBar(false)

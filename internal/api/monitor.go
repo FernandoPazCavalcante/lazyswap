@@ -132,6 +132,7 @@ type AddWatchRequest struct {
 	TokenAddress     string  `json:"tokenAddress"`
 	TokenSymbol      string  `json:"tokenSymbol"`
 	ThresholdPercent float64 `json:"thresholdPercent"`
+	Direction        string  `json:"direction,omitempty"`
 }
 
 // AddWatch adds a token and returns the new watchlist item id.
@@ -165,4 +166,36 @@ func (m *Monitor) StartTelegramLink(ctx context.Context) (TelegramLink, error) {
 		return TelegramLink{}, err
 	}
 	return l, nil
+}
+
+func (m *Monitor) TelegramLinked(ctx context.Context) (bool, error) {
+	var data struct {
+		TelegramLinked bool `json:"telegramLinked"`
+	}
+	err := m.do(ctx, http.MethodGet, "/api/v1/auth/me", nil, &data)
+	return data.TelegramLinked, err
+}
+
+func (m *Monitor) TestTelegram(ctx context.Context) error {
+	return m.do(ctx, http.MethodPost, "/api/v1/notifications/channels/telegram/test", struct{}{}, nil)
+}
+
+func AlertError(err error) string {
+	if e, ok := err.(*Error); ok {
+		switch e.Code {
+		case "UNAUTHORIZED":
+			return "Alert access rejected. Check your account key before retrying."
+		case "LIMIT_REACHED":
+			return "Alert limit reached. Press r, then remove an old alert."
+		case "UNAVAILABLE":
+			return "Telegram unavailable. Check your link or try later."
+		case "DELIVERY_FAILED":
+			return "Could not confirm delivery. Check Telegram."
+		case "RATE_LIMIT":
+			return "Please wait a minute before trying again."
+		case "VALIDATION":
+			return "Check the token, network and percentage."
+		}
+	}
+	return "Cannot reach price alerts. Check your connection and retry."
 }

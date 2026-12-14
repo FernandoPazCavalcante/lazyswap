@@ -9,7 +9,6 @@
 package login
 
 import (
-	"encoding/hex"
 	"errors"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -128,14 +127,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 // View renders the centered login layout.
 func (m Model) View() string {
 	disclaimer := renderBetaDisclaimer()
+	if m.width < 62 || m.height < 20 {
+		disclaimer = "BETA - Test wallets only. No real funds."
+	}
 
 	box := theme.Border(true).
 		Width(36).
 		Padding(0, 1).
 		Render(m.input.View())
 
+	logo := theme.RenderLogo()
+	if m.height < 24 || m.width < 70 {
+		logo = "LAZYSWAP"
+	}
 	rows := []string{
-		theme.RenderLogo(),
+		logo,
 		"",
 		disclaimer,
 		"",
@@ -146,7 +152,7 @@ func (m Model) View() string {
 		rows = append(rows, theme.Error().Render(m.errMsg))
 	}
 	if m.busy {
-		rows = append(rows, theme.Dim().Render("Deriving key..."))
+		rows = append(rows, theme.Dim().Render("Unlocking your wallet..."))
 	}
 	rows = append(rows, "", theme.Dim().Render("enter: submit  ·  ctrl+c: quit"))
 
@@ -164,7 +170,7 @@ func renderBetaDisclaimer() string {
 	heading := theme.Error().Bold(true).Render("WARNING — BETA SOFTWARE")
 	line1 := theme.Dim().Render("This software is in beta and may contain bugs.")
 	line2 := theme.Error().Render("Do NOT use wallets holding real funds.")
-	line3 := theme.Dim().Render("Use only for testing with small amounts.")
+	line3 := theme.Dim().Render("A password protects this device. Back up your words.")
 
 	body := lipgloss.JoinVertical(lipgloss.Center, heading, "", line1, line2, line3)
 
@@ -189,7 +195,7 @@ func (m *Model) resetConfirm() {
 
 func (m Model) defaultHint() string {
 	if m.isFirstAccess {
-		return "Create a password  (8+ chars, A-Z a-z 0-9)"
+		return "Create a local password (8+ chars, A-Z a-z 0-9)"
 	}
 	return "Enter password"
 }
@@ -227,22 +233,8 @@ func (m Model) submit() (Model, tea.Cmd) {
 
 func deriveAndInitCmd(dao *wallet.DAO, pw string) tea.Cmd {
 	return func() tea.Msg {
-		key, salt, err := crypto.DeriveKey(pw, nil)
+		svc, err := wallet.Initialize(dao, pw)
 		if err != nil {
-			return loginErrMsg{err}
-		}
-		svc, err := crypto.New(key)
-		if err != nil {
-			return loginErrMsg{err}
-		}
-		env, err := svc.Encrypt(crypto.SentinelPlain)
-		if err != nil {
-			return loginErrMsg{err}
-		}
-		if err := dao.SetSalt(hex.EncodeToString(salt)); err != nil {
-			return loginErrMsg{err}
-		}
-		if err := dao.SetSentinel(env); err != nil {
 			return loginErrMsg{err}
 		}
 		return loginInternalSuccessMsg{svc}

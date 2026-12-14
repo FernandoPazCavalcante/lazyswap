@@ -1,22 +1,13 @@
 // Package theme exposes the lipgloss color palette used across the TUI.
-//
-// Mirrors the OpenTUI theme.ts constants from the Bun reference:
-//
-//	YELLOW     = #FFFF00  primary text / focused borders
-//	YELLOW_DIM = #787800  hints / unfocused borders
-//	YELLOW_SEL = #1E1E00  selected row background
-//	NEAR_BLACK = #080802  app background
-//	RED        = #FF0000  destructive / warnings
 package theme
 
 import "github.com/charmbracelet/lipgloss"
 
 var (
-	Yellow    = lipgloss.Color("#FFFF00")
-	YellowDim = lipgloss.Color("#787800")
-	YellowSel = lipgloss.Color("#1E1E00")
-	NearBlack = lipgloss.Color("#080802")
-	Red       = lipgloss.Color("#FF0000")
+	Yellow    = lipgloss.AdaptiveColor{Dark: "#FFFF00", Light: "#665500"}
+	YellowDim = lipgloss.AdaptiveColor{Dark: "#B3B39A", Light: "#505050"}
+	YellowSel = lipgloss.AdaptiveColor{Dark: "#1E1E00", Light: "#FFF4BB"}
+	Red       = lipgloss.AdaptiveColor{Dark: "#FF8585", Light: "#A61919"}
 )
 
 // Border returns the standard rounded border in the focused/unfocused color.

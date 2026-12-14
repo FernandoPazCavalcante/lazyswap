@@ -88,11 +88,12 @@ func (r Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, nil
 
 	case tea.KeyMsg:
-		if msg.Type == tea.KeyCtrlC {
+		if msg.Type == tea.KeyCtrlC && r.screen == screenLogin {
 			return r, tea.Quit
 		}
 
 	case login.LoginSuccessMsg:
+		r.login = login.Model{}
 		r.svc = msg.Service
 		walletSvc := wallet.NewService(r.dao, msg.Service)
 

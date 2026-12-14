@@ -15,10 +15,14 @@ import (
 
 func main() {
 	// With arguments, run the non-interactive CLI; with none, launch the TUI.
-	if len(os.Args) > 1 {
+	mouse := len(os.Args) == 2 && os.Args[1] == "--mouse"
+	if len(os.Args) > 1 && !mouse {
 		os.Exit(cli.Run(os.Args[1:]))
 	}
 
+	if !cli.Interactive() {
+		os.Exit(cli.NoTerminal())
+	}
 	dao, err := wallet.Open()
 	if err != nil {
 		applog.Error("open dao", err)
@@ -35,7 +39,11 @@ func main() {
 	}
 
 	applog.Info("lazyswap starting")
-	if _, err := tea.NewProgram(root, tea.WithAltScreen()).Run(); err != nil {
+	opts := []tea.ProgramOption{tea.WithAltScreen()}
+	if mouse {
+		opts = append(opts, tea.WithMouseCellMotion())
+	}
+	if _, err := tea.NewProgram(root, opts...).Run(); err != nil {
 		applog.Error("tui exited with error", err)
 		fmt.Fprintf(os.Stderr, "tui: %v\n", err)
 		os.Exit(1)

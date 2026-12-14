@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -29,6 +30,8 @@ type swapArgs struct {
 	yes, noSafety       bool
 	safetyBlock         bool
 	quoteOnly           bool
+	guided              bool
+	json                bool
 }
 
 // swapEnv is the resolved settings/chain/token context for one swap.
@@ -43,10 +46,15 @@ type swapEnv struct {
 
 // runSwap implements: lazyswap swap <usd> <FROM> <TO> [flags]
 func runSwap(args []string) int {
+	return (inputPolicy{}).swapWithOptions(args, false)
+}
+
+func (p inputPolicy) swapWithOptions(args []string, guided bool) int {
 	a, err := parseSwapArgs(args)
 	if err != nil {
 		return die("%v", err)
 	}
+	a.guided = guided
 
 	dao, err := wallet.Open()
 	if err != nil {
@@ -58,7 +66,7 @@ func runSwap(args []string) int {
 	if err != nil {
 		return die("%v", err)
 	}
-	w, err := unlockSwapWallet(dao, a.wallet, env.st.DefaultWallet)
+	w, err := p.unlockSwapWallet(dao, a.wallet, env.st.DefaultWallet)
 	if err != nil {
 		return die("%v", err)
 	}
@@ -76,6 +84,10 @@ func runSwap(args []string) int {
 	if err != nil {
 		return die("quote: %v", err)
 	}
+	if a.json {
+		return jsonQuote(ctx, a, env, w.Address, q)
+	}
+	quotedAt := time.Now()
 	printQuote(env.c, w.Address, q)
 
 	if err := runSafetyCheck(ctx, a, env); err != nil {
@@ -84,7 +96,7 @@ func runSwap(args []string) int {
 	if a.quoteOnly {
 		return 0
 	}
-	return confirmAndExecute(ctx, flow, env, a, w)
+	return p.confirmAndExecute(ctx, flow, env, a, w, swap.ReviewedSwap{ChainKey: env.chainKey, WalletAddress: w.Address, Quote: q, QuotedAt: quotedAt})
 }
 
 // parseSwapArgs parses the swap flags and the three positionals into a struct.
@@ -97,6 +109,7 @@ func parseSwapArgs(args []string) (swapArgs, error) {
 	yes := fs.Bool("yes", false, "skip the confirmation prompt")
 	noSafety := fs.Bool("no-safety", false, "skip the pre-swap token risk check")
 	safetyBlock := fs.Bool("safety-block", false, "refuse to swap when the risk check comes back HIGH")
+	asJSON := fs.Bool("json", false, "print a quote as JSON")
 	quoteOnly := fs.Bool("quote-only", false, "print the quote (and risk check) then exit without executing")
 
 	// stdlib flag stops at the first positional; loop so flags may appear before,
@@ -114,17 +127,23 @@ func parseSwapArgs(args []string) (swapArgs, error) {
 		pos = append(pos, rest[0])
 		rest = rest[1:]
 	}
+	if *asJSON && !*quoteOnly {
+		return swapArgs{}, errors.New("--json requires --quote-only")
+	}
 	if len(pos) != 3 {
 		return swapArgs{}, errors.New("usage: lazyswap swap <usd> <FROM> <TO>  (e.g. swap 0.50 BNB USDT)")
 	}
-	if v, err := strconv.ParseFloat(pos[0], 64); err != nil || v <= 0 {
+	if v, err := strconv.ParseFloat(pos[0], 64); err != nil || !(v > 0 && v <= math.MaxFloat64) {
 		return swapArgs{}, fmt.Errorf("amount must be a positive USD number, got %q", pos[0])
+	}
+	if math.IsNaN(*slipFlag) || math.IsInf(*slipFlag, 0) || *slipFlag > 100 {
+		return swapArgs{}, errors.New("slippage must be between 0 and 100")
 	}
 	return swapArgs{
 		usd: pos[0], fromSym: pos[1], toSym: pos[2],
 		wallet: *walletFlag, chain: *chainFlag, slippage: *slipFlag,
 		yes: *yes, noSafety: *noSafety, safetyBlock: *safetyBlock,
-		quoteOnly: *quoteOnly,
+		json: *asJSON, quoteOnly: *quoteOnly,
 	}, nil
 }
 
@@ -161,8 +180,8 @@ func resolveSwapEnv(dao *wallet.DAO, a swapArgs) (swapEnv, error) {
 
 // unlockSwapWallet prompts for the password, unlocks the store, and picks the
 // wallet to swap from (explicit flag > configured default > only wallet).
-func unlockSwapWallet(dao *wallet.DAO, explicitAddr, defaultAddr string) (wallet.Wallet, error) {
-	pw, err := readPassword()
+func (p inputPolicy) unlockSwapWallet(dao *wallet.DAO, explicitAddr, defaultAddr string) (wallet.Wallet, error) {
+	pw, err := p.readPassword()
 	if err != nil {
 		return wallet.Wallet{}, err
 	}
@@ -185,6 +204,9 @@ func runSafetyCheck(ctx context.Context, a swapArgs, env swapEnv) error {
 	}
 	rep := safety.New().Check(ctx, env.chainKey, env.toTok.Address)
 	fmt.Printf("\n%s\n", safety.FormatReport(rep))
+	if a.guided && !a.quoteOnly && rep.Unknown {
+		return errors.New("token risk unknown. No transaction sent. Retry later")
+	}
 	if a.safetyBlock && rep.Level == safety.LevelHigh {
 		return errors.New("refusing to swap: token risk is HIGH (drop --safety-block to override)")
 	}
@@ -193,15 +215,15 @@ func runSafetyCheck(ctx context.Context, a swapArgs, env swapEnv) error {
 
 // confirmAndExecute prompts for confirmation (unless --yes), executes the swap
 // and prints the resulting tx hash + explorer URL.
-func confirmAndExecute(
+func (p inputPolicy) confirmAndExecute(
 	ctx context.Context,
 	flow *swap.Flow,
 	env swapEnv,
 	a swapArgs,
-	w wallet.Wallet,
+	w wallet.Wallet, review swap.ReviewedSwap,
 ) int {
 	if !a.yes {
-		ok, err := confirm()
+		ok, err := p.confirm()
 		if err != nil {
 			return die("%v", err)
 		}
@@ -211,7 +233,12 @@ func confirmAndExecute(
 		}
 	}
 
-	res := flow.Execute(ctx, w.PrivateKey, env.fromTok, env.toTok, a.usd, env.slippage)
+	var res swap.FlowResult
+	if !a.yes {
+		res = flow.ExecuteReviewed(ctx, w.PrivateKey, review)
+	} else {
+		res = flow.Execute(ctx, w.PrivateKey, env.fromTok, env.toTok, a.usd, env.slippage)
+	}
 	if !res.Success {
 		return die("swap failed: %s", res.Err)
 	}
@@ -240,12 +267,12 @@ func fprintQuote(w io.Writer, c chain.Config, walletAddr string, q swap.FlowQuot
 
 // readPassword returns $LAZYSWAP_PASSWORD if set, otherwise prompts (no echo).
 // In a non-interactive context with no env var, it errors.
-func readPassword() (string, error) {
+func (p inputPolicy) readPassword() (string, error) {
 	if pw := os.Getenv("LAZYSWAP_PASSWORD"); pw != "" {
 		return pw, nil
 	}
 	fd := int(os.Stdin.Fd())
-	if !term.IsTerminal(fd) {
+	if !p.canAsk() {
 		return "", errors.New("no password: set LAZYSWAP_PASSWORD or run in a terminal")
 	}
 	fmt.Fprint(os.Stderr, "Password: ")
@@ -259,8 +286,8 @@ func readPassword() (string, error) {
 
 // confirm prompts y/N on stdin. Refuses (errors) in a non-interactive context
 // so a piped swap never executes silently without --yes.
-func confirm() (bool, error) {
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
+func (p inputPolicy) confirm() (bool, error) {
+	if !p.canAsk() {
 		return false, errors.New("refusing to execute non-interactively without --yes")
 	}
 	fmt.Print("\nProceed? [y/N] ")

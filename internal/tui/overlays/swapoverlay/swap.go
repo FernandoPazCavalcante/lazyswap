@@ -10,7 +10,10 @@
 package swapoverlay
 
 import (
+	"math"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -30,6 +33,7 @@ type CancelMsg struct{}
 // QuoteRequestMsg is emitted when the user finalises from/to/amount.
 // The parent should run a Flow.Quote and send back QuoteResultMsg.
 type QuoteRequestMsg struct {
+	ID        uint64
 	From      swap.TokenInfo
 	To        swap.TokenInfo
 	USDAmount string
@@ -38,6 +42,7 @@ type QuoteRequestMsg struct {
 // ExecuteRequestMsg is emitted when the user confirms the preview.
 // The parent should run Flow.Execute and send back ExecutionResultMsg.
 type ExecuteRequestMsg struct {
+	Reviewed  swap.ReviewedSwap
 	From      swap.TokenInfo
 	To        swap.TokenInfo
 	USDAmount string
@@ -83,9 +88,14 @@ type Model struct {
 	step          step
 	width, height int
 
-	selectedFrom Item
-	selectedTo   Item
-	usdAmount    string
+	choices                        []list.Item
+	address, network, chainKey     string
+	quotedAt                       time.Time
+	requestID                      uint64
+	confirm, acknowledged, details bool
+	selectedFrom                   Item
+	selectedTo                     Item
+	usdAmount                      string
 
 	quote    *swap.FlowQuote
 	quoteErr string
@@ -109,7 +119,7 @@ func New(balances []balance.TokenBalance, c chain.Config) Model {
 	ti.Width = 24
 
 	return Model{
-		from:   newList("Swap from", fromItems),
+		choices: toItems, from: newList("Swap from", fromItems),
 		to:     newList("Swap to", toItems),
 		amount: ti,
 		step:   stepFrom,
@@ -134,10 +144,14 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 
 	case QuoteResultMsg:
+		if m.step != stepPreview {
+			return m, nil
+		}
 		if msg.Err != nil {
 			m.quoteErr = msg.Err.Error()
 			m.quote = nil
 		} else {
+			m.quotedAt = time.Now()
 			m.quote = &msg.Quote
 			m.quoteErr = ""
 		}
@@ -181,7 +195,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 	case stepPreview:
 		return m.handlePreviewStep(msg)
 	case stepExecuting:
-		// Block all input while a tx is in flight; only ESC exits via stepBack.
 		return m, nil
 	case stepDone:
 		// Any key dismisses.
@@ -194,6 +207,14 @@ func (m Model) handleFromStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 	if msg.Type == tea.KeyEnter {
 		if it, ok := m.from.SelectedItem().(Item); ok {
 			m.selectedFrom = it
+			var dest []list.Item
+			for _, row := range m.choices {
+				if !strings.EqualFold(row.(Item).Address, it.Address) {
+					dest = append(dest, row)
+				}
+			}
+			m.to.SetItems(dest)
+			m.to.Select(0)
 			m.step = stepTo
 			return m, nil
 		}
@@ -223,14 +244,26 @@ func (m Model) handleToStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 func (m Model) handleAmountStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 	if msg.Type == tea.KeyEnter {
-		v := strings.TrimSpace(m.amount.Value())
-		if v == "" {
+		v := strings.Replace(strings.TrimSpace(m.amount.Value()), ",", ".", 1)
+		amount, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(amount > 0 && amount <= math.MaxFloat64) {
+			m.quoteErr = "Enter a positive USD amount, e.g. 5.00."
 			return m, nil
 		}
+		m.requestID++
 		m.usdAmount = v
+		m.step = stepPreview
+		m.quoteErr = ""
+		m.quote = nil
+		m.risk = nil
+		m.riskPending = false
+		m.details = false
+		m.acknowledged = false
+		m.confirm = false
 		m.amount.Blur()
 		return m, func() tea.Msg {
 			return QuoteRequestMsg{
+				ID:        m.requestID,
 				From:      m.selectedFrom.toTokenInfo(),
 				To:        m.selectedTo.toTokenInfo(),
 				USDAmount: v,
@@ -238,27 +271,74 @@ func (m Model) handleAmountStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 	}
 	var cmd tea.Cmd
+	m.quoteErr = ""
 	m.amount, cmd = m.amount.Update(msg)
 	return m, cmd
 }
 
+func (m Model) RequestID() uint64 { return m.requestID }
+
+func (m *Model) StartAfter(id uint64) { m.requestID = id }
+
+func (m *Model) SetContext(address, network, chainKey string) {
+	m.address, m.network, m.chainKey = address, network, chainKey
+}
+
+func (m Model) Executing() bool { return m.step == stepExecuting }
+
+func (m Model) Previewing() bool { return m.step == stepPreview }
+
+func (m Model) Dirty() bool { return m.step != stepDone && m.amount.Value() != "" }
+
+func (m Model) needsWarning() bool {
+	return m.risk != nil && (m.risk.Unknown || m.risk.Level == safety.LevelHigh) && !m.acknowledged
+}
+
 func (m Model) handlePreviewStep(msg tea.KeyMsg) (Model, tea.Cmd) {
-	switch strings.ToLower(msg.String()) {
-	case "y", "enter":
-		if m.quoteErr != "" {
-			return m, nil
+	key := msg.String()
+	if key == "n" {
+		return m.stepBack()
+	}
+	if key == "r" && m.quoteErr != "" {
+		m.step = stepAmount
+		return m.handleAmountStep(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	if m.quote == nil || m.riskPending || m.quoteErr != "" {
+		return m, nil
+	}
+	return m.reviewKey(key)
+}
+
+func (m Model) reviewKey(key string) (Model, tea.Cmd) {
+	if key == "v" && m.risk != nil {
+		m.details = !m.details
+		m.confirm = false
+		return m, nil
+	}
+	if m.details {
+		return m, nil
+	}
+	if m.needsWarning() {
+		if key == "R" {
+			m.acknowledged = true
+		}
+		return m, nil
+	}
+	switch key {
+	case "up", "k":
+		m.confirm = false
+	case "down", "j":
+		m.confirm = true
+	case "enter", "y":
+		if key == "enter" && !m.confirm {
+			return m.stepBack()
 		}
 		m.step = stepExecuting
-		m.execMsg = "Submitting transaction…"
+		m.execMsg = "Checking the reviewed terms before sending..."
+		reviewed := swap.ReviewedSwap{WalletAddress: m.address, ChainKey: m.chainKey, Quote: *m.quote, QuotedAt: m.quotedAt}
 		return m, func() tea.Msg {
-			return ExecuteRequestMsg{
-				From:      m.selectedFrom.toTokenInfo(),
-				To:        m.selectedTo.toTokenInfo(),
-				USDAmount: m.usdAmount,
-			}
+			return ExecuteRequestMsg{From: reviewed.Quote.FromToken, To: reviewed.Quote.ToToken, USDAmount: m.usdAmount, Reviewed: reviewed}
 		}
-	case "n":
-		return m.stepBack()
 	}
 	return m, nil
 }
@@ -266,7 +346,7 @@ func (m Model) handlePreviewStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 // stepBack rewinds one step, or emits CancelMsg if we're already at stepFrom.
 func (m Model) stepBack() (Model, tea.Cmd) {
 	switch m.step {
-	case stepFrom, stepExecuting:
+	case stepFrom:
 		return m, func() tea.Msg { return CancelMsg{} }
 	case stepTo:
 		m.step = stepFrom

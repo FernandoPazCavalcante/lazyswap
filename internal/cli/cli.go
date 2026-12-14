@@ -17,17 +17,30 @@ var version = "dev"
 
 // Run dispatches a CLI invocation and returns the process exit code.
 func Run(args []string) int {
+	args, p := arguments(args)
+	if p.blocked(args) {
+		return die("--no-input disables prompts. Choose a command with explicit arguments.")
+	}
+	return p.dispatch(args)
+}
+func (p inputPolicy) dispatch(args []string) int {
 	if len(args) == 0 {
 		usage(os.Stderr)
 		return 2
 	}
+	if code, handled := p.helpRequest(args); handled {
+		return code
+	}
+	if code, handled := p.newCommands(args); handled {
+		return code
+	}
 	switch args[0] {
 	case "swap":
-		return runSwap(args[1:])
+		return p.swapWithOptions(args[1:], false)
 	case "config":
 		return runConfig(args[1:])
 	case "wallets":
-		return runWallets(args[1:])
+		return p.wallets(args[1:])
 	case "set":
 		return runSet(args[1:])
 	case "mcp":
@@ -41,6 +54,9 @@ func Run(args []string) int {
 		fmt.Println(version)
 		return 0
 	default:
+		if p.canAsk() {
+			return suggest(args[0])
+		}
 		fmt.Fprintf(os.Stderr, "lazyswap: unknown command %q\n\n", args[0])
 		usage(os.Stderr)
 		return 2

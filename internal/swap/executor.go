@@ -296,6 +296,10 @@ func (e *Executor) ExecuteFullSwap(
 	fromToken, toToken, inputAmount, minOutputAmount string,
 	slippageTolerance float64,
 ) (ExecutionResult, error) {
+	return e.executeFullSwap(ctx, fromToken, toToken, inputAmount, minOutputAmount, slippageTolerance, true)
+}
+
+func (e *Executor) executeFullSwap(ctx context.Context, fromToken, toToken, inputAmount, minOutputAmount string, slippageTolerance float64, allowApproval bool) (ExecutionResult, error) {
 	if strings.TrimSpace(fromToken) == "" {
 		return ExecutionResult{}, errors.New("invalid fromToken address")
 	}
@@ -322,6 +326,9 @@ func (e *Executor) ExecuteFullSwap(
 	cur, _ := strconv.ParseFloat(current, 64)
 	want, _ := strconv.ParseFloat(inputAmount, 64)
 	if cur < want {
+		if !allowApproval {
+			return ExecutionResult{}, errors.New("approval requirements changed. Review a new quote")
+		}
 		if _, err := e.ApproveToken(ctx, fromToken, inputAmount); err != nil {
 			return ExecutionResult{}, fmt.Errorf("approve: %w", err)
 		}

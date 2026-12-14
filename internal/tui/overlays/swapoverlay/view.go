@@ -16,7 +16,7 @@ func (m Model) View() string {
 	help := theme.Dim().Render(m.helpForStep())
 
 	box := theme.Border(true).
-		Padding(1, 2).
+		Padding(1, 2).MaxWidth(max(28, m.width)).
 		Render(lipgloss.JoinVertical(lipgloss.Left,
 			theme.Text().Bold(true).Render(m.titleForStep()),
 			"",
@@ -56,7 +56,7 @@ func (m Model) bodyForStep() string {
 	case stepTo:
 		return m.to.View()
 	case stepAmount:
-		return m.amount.View()
+		return m.amount.View() + "\n" + theme.Error().Render(m.quoteErr)
 	case stepPreview:
 		return m.previewBody()
 	case stepExecuting:
@@ -68,24 +68,38 @@ func (m Model) bodyForStep() string {
 }
 
 func (m Model) previewBody() string {
+	if m.details && m.risk != nil {
+		return safety.FormatReport(*m.risk)
+	}
 	if m.quoteErr != "" {
-		return theme.Error().Render("Quote failed: " + m.quoteErr)
+		return theme.Error().Render("Could not get a price. No transaction was sent.\n" + m.quoteErr)
 	}
 	if m.quote == nil {
 		return theme.Dim().Render("Loading quote…")
 	}
 	q := m.quote
 	lines := []string{
-		fmt.Sprintf("USD            %s", q.USDAmountFormatted),
+		fmt.Sprintf("Network        %s\nWallet         %s", m.network, m.address), fmt.Sprintf("You pay        %s", q.USDAmountFormatted),
 		fmt.Sprintf("From           %s %s   %s", q.FromTokenAmount, q.FromToken.Symbol, q.FromTokenPriceLine),
-		fmt.Sprintf("Estimated      %s %s", q.EstimatedOutput, q.ToToken.Symbol),
-		fmt.Sprintf("Min received   %s %s   (slippage %.2f%%)", q.MinOutput, q.ToToken.Symbol, q.Slippage),
+		fmt.Sprintf("You receive    %s %s", q.EstimatedOutput, q.ToToken.Symbol),
+		fmt.Sprintf("Minimum        %s %s   (tolerance %.2f%%)", q.MinOutput, q.ToToken.Symbol, q.Slippage),
 	}
 	if q.NeedsApproval {
-		lines = append(lines, theme.Dim().Render("Note: ERC-20 approval required — will be sent automatically."))
+		lines = append(lines, theme.Dim().Render("An extra token approval will be sent automatically."))
 	}
 	if line := m.riskLine(); line != "" {
 		lines = append(lines, "", line)
+	}
+	lines = append(lines, "Network fees apply. Sending cannot be undone.")
+	if m.needsWarning() {
+		lines = append(lines, "[!] High or unknown risk. Press R to acknowledge.")
+	}
+	if !m.needsWarning() && !m.riskPending {
+		if m.confirm {
+			lines = append(lines, "  Go back", "> Confirm swap")
+		} else {
+			lines = append(lines, "> Go back", "  Confirm swap")
+		}
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -99,9 +113,12 @@ func (m Model) riskLine() string {
 	if m.risk == nil {
 		return ""
 	}
-	s := safety.FormatReport(*m.risk)
 	if m.risk.Unknown {
-		return theme.Dim().Render(s)
+		return theme.Dim().Render("Token risk unknown. The check could not be completed.")
+	}
+	s := safety.FormatReport(*m.risk)
+	if len(m.risk.Flags) > 2 {
+		s = fmt.Sprintf("Token risk %s (%d/100). %d warnings. Press v for details.", m.risk.Level, m.risk.Score, len(m.risk.Flags))
 	}
 	if m.risk.Level == safety.LevelHigh {
 		return theme.Error().Render(s)
@@ -123,7 +140,16 @@ func (m Model) helpForStep() string {
 	case stepAmount:
 		return "enter: get quote  ·  esc: back"
 	case stepPreview:
-		return "y / enter: execute  ·  t: toggle route  ·  n / esc: back"
+		if m.details {
+			return "v Return to review   Esc Back"
+		}
+		if m.quoteErr != "" {
+			return "r Retry   Esc Edit amount"
+		}
+		if m.quote == nil || m.riskPending || m.needsWarning() {
+			return "Esc Back"
+		}
+		return "Up/Down Choose   Enter Select   y Confirm   Esc Back"
 	case stepExecuting:
 		return "waiting for receipt…"
 	case stepDone:

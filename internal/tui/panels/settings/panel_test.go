@@ -7,7 +7,8 @@ import (
 )
 
 func enter() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyEnter} }
-func down() tea.KeyMsg  { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}} }
+
+func down() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}} }
 
 func TestNetworkEnterEmitsNextChain(t *testing.T) {
 	m := New(0.5, "bsc", "BSC")
@@ -78,6 +79,9 @@ func TestSlippageInvalidRejected(t *testing.T) {
 	m, cmd := m.Update(enter())                                         // commit invalid
 	if cmd != nil {
 		t.Fatal("invalid slippage should not emit a change")
+	}
+	if !m.Capturing() {
+		t.Fatal("invalid edit should stay open")
 	}
 	if m.slippage != 0.5 {
 		t.Fatalf("slippage should stay 0.5, got %v", m.slippage)

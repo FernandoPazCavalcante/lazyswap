@@ -1,0 +1,8 @@
+Connect an AI assistant
+
+In a separate terminal run the command for your client. Check registration in your AI client.
+lazyswap mcp --check [--json] tests only the local server.
+Ask the client to run get_settings and get_wallets. Never share recovery words.
+--read-only disables settings changes and trading. Default mcp allows settings changes.
+claude mcp add --transport stdio lazyswap -- lazyswap mcp --read-only
+codex mcp add lazyswap -- lazyswap mcp --read-only

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -170,6 +171,11 @@ func (f *Flow) ConvertUsdToTokenAmount(ctx context.Context, token TokenInfo, usd
 		})
 		if err == nil {
 			tokenAmountRaw = raw
+		} else {
+			var netErr net.Error
+			if errors.As(err, &netErr) || errors.Is(err, context.Canceled) {
+				return UsdConversion{}, fmt.Errorf("network unavailable: %w", err)
+			}
 		}
 	}
 

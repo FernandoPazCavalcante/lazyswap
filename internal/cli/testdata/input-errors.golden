@@ -1,0 +1,5 @@
+lazyswap: usage: lazyswap swap <usd> <FROM> <TO>  (e.g. swap 0.50 BNB USDT)
+lazyswap: amount must be a positive USD number, got "abc"
+lazyswap: no password: set LAZYSWAP_PASSWORD or run in a terminal
+lazyswap: unknown chain
+lazyswap: --no-input disables prompts. Choose a command with explicit arguments.
