@@ -191,3 +191,18 @@ func TestWriteNewMissingDir(t *testing.T) {
 		t.Fatal("expected error for missing directory")
 	}
 }
+
+func TestWriteNewRefusesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "dest")
+	link := filepath.Join(dir, "export")
+	if err := os.Symlink(dest, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := writeNew(link, []byte("fixture")); err == nil {
+		t.Fatal("accepted an existing link")
+	}
+	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("expected link target to remain absent")
+	}
+}

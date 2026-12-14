@@ -250,6 +250,7 @@ func readPassword() (string, error) {
 	}
 	fmt.Fprint(os.Stderr, "Password: ")
 	b, err := term.ReadPassword(fd)
+	defer clear(b)
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
 		return "", fmt.Errorf("read password: %w", err)

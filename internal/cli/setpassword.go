@@ -33,6 +33,7 @@ func runSet(args []string) int {
 	}
 	fmt.Fprint(os.Stderr, "Password: ")
 	b, err := term.ReadPassword(fd)
+	defer clear(b)
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
 		return die("read password: %v", err)
