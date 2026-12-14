@@ -17,7 +17,7 @@ import (
 )
 
 // TestTUISmoke boots the real TUI headless on a fresh data dir and drives the
-// full first-run flow: password create + confirm, main screen, tab switch,
+// full first-run flow: password create + confirm, explore without a wallet, tab switch,
 // clean quit.
 //
 // teatest wires the program through tea.WithANSICompressor, which flushes to
@@ -53,9 +53,10 @@ func TestTUISmoke(t *testing.T) {
 		{time.Second, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(e2ePassword)}},
 		{500 * time.Millisecond, tea.KeyMsg{Type: tea.KeyEnter}}, // first password entered
 		{time.Second, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(e2ePassword)}},
-		{500 * time.Millisecond, tea.KeyMsg{Type: tea.KeyEnter}},              // confirm → PBKDF2 + wallet create
-		{3 * time.Second, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}}}, // main screen → Settings tab (number key)
-		{time.Second, tea.KeyMsg{Type: tea.KeyCtrlC}},                         // quit
+		{500 * time.Millisecond, tea.KeyMsg{Type: tea.KeyEnter}},                     // confirm the local password
+		{3 * time.Second, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}}},        // Explore first
+		{500 * time.Millisecond, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}}}, // Settings
+		{time.Second, tea.KeyMsg{Type: tea.KeyCtrlC}},                                // quit
 	}
 	for _, s := range steps {
 		time.Sleep(s.wait)
@@ -70,10 +71,11 @@ func TestTUISmoke(t *testing.T) {
 	out := string(raw)
 
 	for _, marker := range []string{
-		"Create a password",  // first-access login prompt
-		"Confirm password",   // second entry step
-		"Tokens",             // main screen tab bar → login + wallet create succeeded
-		"Slippage tolerance", // settings panel after 'n' tab switch
+		"Create a local password",
+		"Repeat your password",
+		"Choose how to start",
+		"Tokens",
+		"Price tolerance (slippage)",
 	} {
 		if !strings.Contains(out, marker) {
 			t.Fatalf("TUI output never showed %q\n--- last 2000 bytes ---\n%s",

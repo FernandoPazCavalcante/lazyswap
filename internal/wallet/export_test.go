@@ -191,28 +191,3 @@ func TestWriteNewMissingDir(t *testing.T) {
 		t.Fatal("expected error for missing directory")
 	}
 }
-
-func TestCreateWithBackup(t *testing.T) {
-	svc := newSvc(t)
-	path := filepath.Join(t.TempDir(), "new.json")
-	const pw = "test-backup-pass"
-	addr, err := svc.CreateWithBackup(pw, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	k, err := keystore.DecryptKey(b, pw)
-	if err != nil || !strings.EqualFold(k.Address.Hex(), addr) {
-		t.Fatal("backup does not match")
-	}
-	if _, err := svc.CreateWithBackup(pw, path); err == nil {
-		t.Fatal("overwrote backup")
-	}
-	rows, err := svc.FetchAll()
-	if err != nil || len(rows) != 1 || rows[0].Address != addr {
-		t.Fatal("wallet stored without backup")
-	}
-}

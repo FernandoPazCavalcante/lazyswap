@@ -24,58 +24,69 @@ func ask(label string) string {
 	return strings.TrimSpace(line)
 }
 
+// Keep visible questions separate from masked input. Only the two entry
+// points below construct a menu backed by the real terminal.
+type plainMenu struct {
+	ask    func(string) string
+	hidden func(int, string) (string, error)
+}
+
 func plain() int {
 	if !interactive() {
 		return die("Open a terminal to use the guided menu. For scripts, run lazyswap help advanced.")
 	}
+	return (plainMenu{ask: ask, hidden: promptHidden}).run()
+}
+
+func (m plainMenu) run() int {
 	for {
 		fmt.Println("\nLazySwap - beta. Test wallets only.\n1 Wallets and balances\n2 Preview or swap\n3 Export encrypted backup\n4 Price alerts\n5 Settings\n6 Connect AI\n7 Create wallet\n8 Import wallet\n9 Bitcoin quotes\n0 Exit")
-		switch ask("Choose a number:") {
+		switch m.ask("Choose a number:") {
 		case "", "0":
 			return 0
 		case "1":
 			plainBalances()
 		case "2":
-			guidedSwap()
+			m.swap()
 		case "3":
-			plainExport()
+			m.export()
 		case "4":
-			plainAlerts()
+			m.alerts()
 		case "5":
-			plainSettings()
+			m.settings()
 		case "6":
 			printTopic("ai")
-			if ask("Test the local server? [y/N]") == "y" {
+			if m.ask("Test the local server? [y/N]") == "y" {
 				fmt.Println("Local read-only server ready:", mcp.CheckLocal())
 			}
 		case "7":
-			plainWallet(false)
+			m.wallet(false)
 		case "8":
-			plainWallet(true)
+			m.wallet(true)
 		case "9":
-			bitcoin([]string{"quote", ask("USD amount:"), ask("Source token:"), "--address", ask("Optional BTC recipient:")})
+			bitcoin([]string{"quote", m.ask("USD amount:"), m.ask("Source token:"), "--address", m.ask("Optional BTC recipient:")})
 		default:
 			fmt.Println("Choose 0 through 9.")
 		}
 	}
 }
 
-func plainAlerts() {
+func (m plainMenu) alerts() {
 	fmt.Println("Notifications only. No automatic selling.")
-	switch ask("1 Register  2 List  3 Add  4 Link Telegram  5 Status  6 Remove  7 Send test") {
+	switch m.ask("1 Register  2 List  3 Add  4 Link Telegram  5 Status  6 Remove  7 Send test") {
 	case "1":
 		alerts([]string{"register"})
 	case "2":
 		alerts([]string{"list"})
 	case "3":
-		alerts([]string{"add", "--token", ask("Token:"), "--change", ask("Percentage:"), "--direction", ask("up, down or both:")})
+		alerts([]string{"add", "--token", m.ask("Token:"), "--change", m.ask("Percentage:"), "--direction", m.ask("up, down or both:")})
 	case "4":
 		alerts([]string{"link"})
 	case "5":
 		alerts([]string{"status"})
 	case "6":
-		id := ask("Alert ID:")
-		if id != "" && ask("Remove this alert? [y/N]") == "y" {
+		id := m.ask("Alert ID:")
+		if id != "" && m.ask("Remove this alert? [y/N]") == "y" {
 			alerts([]string{"remove", "--id", id, "--yes"})
 		}
 	case "7":
@@ -83,21 +94,21 @@ func plainAlerts() {
 	}
 }
 
-func plainSettings() {
+func (m plainMenu) settings() {
 	runConfig(nil)
-	switch ask("1 Network  2 Price tolerance  3 Default wallet  4 Data location  5 Reset") {
+	switch m.ask("1 Network  2 Price tolerance  3 Default wallet  4 Data location  5 Reset") {
 	case "1":
 		printTopic("config")
-		runConfig([]string{"set-chain", ask("Network key:")})
+		runConfig([]string{"set-chain", m.ask("Network key:")})
 	case "2":
-		runConfig([]string{"set-slippage", ask("Percentage:")})
+		runConfig([]string{"set-slippage", m.ask("Percentage:")})
 	case "3":
 		listWallets()
-		runConfig([]string{"set-wallet", ask("Wallet address:")})
+		runConfig([]string{"set-wallet", m.ask("Wallet address:")})
 	case "4":
 		Run([]string{"config", "path"})
 	case "5":
-		if ask("Reset preferences and keep wallets and alerts? [y/N]") == "y" {
+		if m.ask("Reset preferences and keep wallets and alerts? [y/N]") == "y" {
 			resetPreferences()
 		}
 	}
@@ -107,16 +118,20 @@ func guidedSwap() int {
 	if !interactive() {
 		return die("Use a terminal or run lazyswap help swap for script options.")
 	}
+	return (plainMenu{ask: ask, hidden: promptHidden}).swap()
+}
+
+func (m plainMenu) swap() int {
 	runConfig(nil)
 	listWallets()
-	addr := ask("Wallet address (blank for default):")
-	from, to := ask("From token:"), ask("To token:")
-	amount := strings.Replace(ask("USD amount:"), ",", ".", 1)
+	addr := m.ask("Wallet address (blank for default):")
+	from, to := m.ask("From token:"), m.ask("To token:")
+	amount := strings.Replace(m.ask("USD amount:"), ",", ".", 1)
 	if from == "" || to == "" || amount == "" || strings.EqualFold(from, to) || strings.HasPrefix(from, "-") || strings.HasPrefix(to, "-") || strings.HasPrefix(amount, "-") {
 		return die("Enter two different tokens and a positive amount.")
 	}
 	args := []string{amount, from, to, "--wallet", addr, "--safety-block"}
-	if ask("Preview only? [Y/n]") != "n" {
+	if m.ask("Preview only? [Y/n]") != "n" {
 		args = append(args, "--quote-only")
 	}
 	return (inputPolicy{}).swapWithOptions(args, true)
@@ -164,7 +179,7 @@ func plainBalances() {
 	}
 }
 
-func plainWallet(importing bool) {
+func (m plainMenu) wallet(importing bool) {
 	dao, err := wallet.Open()
 	if err != nil {
 		die("Cannot open wallet data.")
@@ -178,12 +193,12 @@ func plainWallet(importing bool) {
 	}
 	fd := int(os.Stdin.Fd())
 	if !ready {
-		pw, e := promptHidden(fd, "New local password (8+ characters, upper, lower and digit): ")
+		pw, e := m.hidden(fd, "New local password (8+ characters, upper, lower and digit): ")
 		if e != nil || login.ValidatePassword(pw) != "" {
 			die("Check password requirements.")
 			return
 		}
-		repeated, e := promptHidden(fd, "Repeat password: ")
+		repeated, e := m.hidden(fd, "Repeat password: ")
 		if e != nil || pw != repeated {
 			die("Passwords do not match.")
 			return
@@ -193,7 +208,7 @@ func plainWallet(importing bool) {
 			return
 		}
 	}
-	pw, err := promptHidden(fd, "Unlock with your local password: ")
+	pw, err := m.hidden(fd, "Unlock with your local password: ")
 	if err != nil {
 		return
 	}
@@ -204,9 +219,9 @@ func plainWallet(importing bool) {
 	}
 	var phrase string
 	if importing {
-		phrase, err = promptHidden(fd, "Recovery words in order: ")
+		phrase, err = m.hidden(fd, "Recovery words in order: ")
 	} else {
-		phrase = plainBackup(fd)
+		phrase = m.backup(fd)
 	}
 	if err != nil || phrase == "" {
 		fmt.Println("Cancelled. No wallet saved.")
@@ -220,8 +235,8 @@ func plainWallet(importing bool) {
 	fmt.Println("Wallet saved:", w.Address)
 }
 
-func plainBackup(fd int) string {
-	if ask("Recovery words will remain in terminal history. In a private session, type SHOW to continue.") != "SHOW" {
+func (m plainMenu) backup(fd int) string {
+	if m.ask("Recovery words will remain in terminal history. In a private session, type SHOW to continue.") != "SHOW" {
 		return ""
 	}
 	phrase, err := wallet.GenerateMnemonic()
@@ -238,7 +253,7 @@ func plainBackup(fd int) string {
 		fmt.Println(i+1, w)
 	}
 	for _, i := range picks {
-		word, e := promptHidden(fd, "Verify word "+strconv.Itoa(i+1)+": ")
+		word, e := m.hidden(fd, "Verify word "+strconv.Itoa(i+1)+": ")
 		if e != nil || word != words[i] {
 			return ""
 		}
@@ -246,10 +261,10 @@ func plainBackup(fd int) string {
 	return phrase
 }
 
-func plainExport() {
+func (m plainMenu) export() {
 	listWallets()
-	addr := ask("Wallet address (blank for default):")
-	file := ask("New backup file path:")
+	addr := m.ask("Wallet address (blank for default):")
+	file := m.ask("New backup file path:")
 	if file != "" {
 		(inputPolicy{}).exportWallet([]string{"--keystore", file, "--address", addr})
 	}

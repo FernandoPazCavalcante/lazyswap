@@ -265,16 +265,26 @@ func fprintQuote(w io.Writer, c chain.Config, walletAddr string, q swap.FlowQuot
 	}
 }
 
-// readPassword returns $LAZYSWAP_PASSWORD if set, otherwise prompts (no echo).
-// In a non-interactive context with no env var, it errors.
+var errNoPassword = errors.New("no password: set LAZYSWAP_PASSWORD or run in a terminal")
+
+// Automation may supply an environment password, but --no-input must
+// never fall back to a terminal prompt.
 func (p inputPolicy) readPassword() (string, error) {
 	if pw := os.Getenv("LAZYSWAP_PASSWORD"); pw != "" {
 		return pw, nil
 	}
-	fd := int(os.Stdin.Fd())
-	if !p.canAsk() {
-		return "", errors.New("no password: set LAZYSWAP_PASSWORD or run in a terminal")
+	if p.disabled {
+		return "", errNoPassword
 	}
+	return readPassword()
+}
+
+// readPassword reads a hidden password only on an interactive terminal.
+func readPassword() (string, error) {
+	if !Interactive() {
+		return "", errNoPassword
+	}
+	fd := int(os.Stdin.Fd())
 	fmt.Fprint(os.Stderr, "Password: ")
 	b, err := term.ReadPassword(fd)
 	fmt.Fprintln(os.Stderr)
