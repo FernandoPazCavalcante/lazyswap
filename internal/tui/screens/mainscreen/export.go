@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/FernandoPazCavalcante/lazyswap/internal/tui/theme"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/wallet"
 )
 
@@ -44,10 +45,10 @@ func (m Model) startExport() (Model, tea.Cmd) {
 
 func (f exportForm) body() string {
 	if f.busy {
-		return "Encrypting backup. Please wait..."
+		return theme.Loading("Encrypting backup")
 	}
 	if f.step == 4 {
-		return "[OK] Saved to\n" + f.path + "\n\nStore your password separately.\nEnter Done"
+		return "✓ Encrypted backup saved   /   " + shortAddr(f.address) + "\n\nSaved to\n" + f.path + "\n\nStore your password separately.\nVerify the file after copying it to secure storage.\n\n[Enter] Done"
 	}
 	labels := []string{"Choose a new file. Existing files are protected.", "Enter your local LazySwap password.", fmt.Sprintf("New backup file password (%d+ characters)", wallet.MinKeystorePassphrase), "Repeat the backup file password."}
 	return shortAddr(f.address) + "\n\n" + labels[f.step] + "\n" + f.input.View() + "\n" + f.err + "\n\nEnter Continue   Esc Cancel"

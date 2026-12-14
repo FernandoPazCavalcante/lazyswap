@@ -83,3 +83,20 @@ func TestGoldenHelpAndErrors(t *testing.T) {
 	}
 	checkGolden(t, "input-errors", []byte(result.String()))
 }
+
+func TestTerminalGuideAndSessionOutput(t *testing.T) {
+	tempDAO(t)
+	out, diag, code := call(t, "--no-input", "help", "terminal")
+	if code != 0 || diag != "" {
+		t.Fatal(code, diag)
+	}
+	checkGolden(t, "terminal", []byte(out))
+	out, diag, code = call(t, "mcp", "--status", "--no-input", "--json")
+	if code != 0 || diag != "" || out != "{\"sessions\":[],\"version\":1}\n" {
+		t.Fatal(code, out, diag)
+	}
+	out, diag, code = call(t, "--no-input", "mcp", "--read-only", "--allow-trading", "--max-usd", "1")
+	if code != 1 || out != "" || diag != "lazyswap: mcp: --read-only cannot be combined with --allow-trading\n" {
+		t.Fatal(code, out, diag)
+	}
+}

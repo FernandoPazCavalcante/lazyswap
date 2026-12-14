@@ -87,21 +87,30 @@ func deleteCmd(svc *walletpkg.Service, id string) tea.Cmd {
 }
 
 // Finish the quote before checking risk. Both results carry the same request ID.
-func (m Model) quoteCmds(from, to swap.TokenInfo, usd string) tea.Cmd {
+func (m Model) quoteCmds(from, to swap.TokenInfo, usd, token string) tea.Cmd {
 	id, f, addr, slip := m.swapRequest, m.flowSvc, m.current.Address, m.slippage
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		q, err := f.Quote(ctx, from, to, usd, slip, addr)
+		quote, amount := f.Quote, usd
+		if token != "" {
+			quote, amount = f.QuoteToken, token
+		}
+		q, err := quote(ctx, from, to, amount, slip, addr)
 		return swapQuoteMsg{id: id, quote: q, err: err}
 	}
 }
 
-func executeSwapCmd(f *swap.Flow, privateKey string, reviewed swap.ReviewedSwap) tea.Cmd {
+func executeSwapCmd(f *swap.Flow, privateKey string, reviewed swap.ReviewedSwap, updates chan<- swap.Progress) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
-		return swapExecMsg{result: f.ExecuteReviewed(ctx, privateKey, reviewed)}
+		return swapExecMsg{result: f.ExecuteWithProgress(ctx, privateKey, reviewed, func(v swap.Progress) {
+			select {
+			case updates <- v:
+			default:
+			}
+		})}
 	}
 }
 

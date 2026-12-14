@@ -56,6 +56,7 @@ func New() Model {
 	l := list.New(nil, theme.ListDelegate{}, 60, 10)
 	l.Title = "Tokens"
 	l.DisableQuitKeybindings()
+	l.SetShowTitle(false)
 	l.SetShowHelp(false)
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(false)
@@ -74,7 +75,7 @@ func (m *Model) SetSize(w, h int) {
 	if inner < 1 {
 		inner = 1
 	}
-	innerW := w - 2
+	innerW := w - 4
 	if innerW < 1 {
 		innerW = 1
 	}
@@ -131,16 +132,16 @@ func (m Model) View() string {
 	var body string
 	switch m.state {
 	case StateLoading:
-		body = theme.Dim().Render("  Loading balances...")
+		body = theme.Loading("Refreshing balances")
 	case StateError:
 		body = theme.Error().Render("  " + m.errMsg)
 	case StateIdle:
-		body = theme.Dim().Render("  No wallets yet. Press c to create or i to import.")
+		body = theme.Dim().Render("\nYour portfolio starts here.\n\nCreate or import a test wallet to see\nbalances and request a swap quote.\n\n[Ctrl+P] Find an action   [?] All shortcuts")
 	case StateLoaded:
 		if len(m.list.Items()) == 0 {
 			body = theme.Dim().Render("  No tokens.")
 		} else {
-			body = m.list.View()
+			body = theme.Dim().Render("  Asset           Balance   USD value") + "\n" + m.list.View()
 		}
 	}
 
@@ -149,13 +150,6 @@ func (m Model) View() string {
 		subtitle = theme.Dim().Render("  " + m.subtitle)
 	}
 
-	inner := lipgloss.JoinVertical(lipgloss.Left, subtitle, body)
-	w, h := m.width-2, m.height-2
-	if w < 1 {
-		w = 1
-	}
-	if h < 1 {
-		h = 1
-	}
-	return theme.Border(m.focused).Width(w).Height(h).Render(inner)
+	return theme.Box(m.width, m.height, fmt.Sprintf("Tokens (%d)", len(m.list.Items())), subtitle+"\n"+body, m.focused)
 }
+func (m Model) Loading() bool { return m.state == StateLoading }

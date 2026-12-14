@@ -1,0 +1,9 @@
+Keyboard shortcuts and session status
+
+Ctrl+P  Find an action    ?  Help    h  Session history
+1 Tokens   2 Alerts   3 Settings   4 Bitcoin quotes   5 AI Agents
+Select a token and press Enter for market data or s to start a swap.
+Amount: u changes units, x reverses the pair, Alt+1 to Alt+4 use balance presets.
+AI Agents: t tests the local server, p shows prompts, v explains access, b shows sessions.
+lazyswap mcp --status [--json] lists recent local sessions without starting a server.
+Use --no-input with a command to disable questions. It never implies --yes.

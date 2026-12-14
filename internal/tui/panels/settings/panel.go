@@ -44,6 +44,7 @@ const (
 
 // Model owns the settings-tab state.
 type Model struct {
+	context   string
 	slippage  float64
 	chainKey  string
 	chainName string
@@ -159,6 +160,7 @@ func (m Model) handleEditingKey(k tea.KeyMsg) (Model, tea.Cmd) {
 }
 
 // View renders the bordered settings list.
+func (m Model) WithContext(s string) Model { m.context = s; return m }
 func (m Model) View() string {
 	rows := []string{
 		m.renderRow(rowSlippage, "Price tolerance (slippage)",
@@ -177,21 +179,13 @@ func (m Model) View() string {
 	}
 
 	if !m.editing {
+		if m.width < 116 && m.height >= 19 {
+			rows = append(rows, "", m.context, "Browsing does not change the saved default.")
+		}
 		rows = append(rows, "", "f  Set selected wallet as default", "p  Data location   X  Reset preferences")
 	}
 	inner := lipgloss.JoinVertical(lipgloss.Left, rows...)
-	w, h := m.width-2, m.height-2
-	if w < 1 {
-		w = 1
-	}
-	if h < 1 {
-		h = 1
-	}
-	titled := lipgloss.JoinVertical(lipgloss.Left,
-		theme.Text().Bold(true).Padding(0, 1).Render("Settings"),
-		inner,
-	)
-	return theme.Border(m.focused).Width(w).Height(h).Render(titled)
+	return theme.Box(m.width, m.height, "Preferences", "\n"+inner, m.focused)
 }
 
 func (m Model) renderRow(r row, name, desc string) string {

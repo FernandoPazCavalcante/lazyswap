@@ -148,43 +148,64 @@ func (m Model) action(key string) (Model, tea.Cmd) {
 
 // View renders the watchlist.
 func (m Model) View() string {
-	return theme.Border(m.focused).
-		Width(maxInt(m.width-2, 20)).
-		Height(maxInt(m.height-2, 3)).
-		Padding(0, 1).
-		Render(m.body())
+	return theme.Box(m.width, m.height, "Price alerts", "\n"+m.body(), m.focused)
+}
+
+func (m Model) Summary() (string, string) {
+	if !m.registered {
+		return "Not set up", "[R] in Alerts"
+	}
+	if !m.loaded || m.errMsg != "" {
+		return "Unknown", "[2] Refresh"
+	}
+	n := 0
+	for _, item := range m.items {
+		if item.IsActive {
+			n++
+		}
+	}
+	status := "Link Telegram"
+	if m.linked {
+		status = "Telegram linked"
+	}
+	return fmt.Sprintf("%d active", n), status
 }
 
 func (m Model) body() string {
 	switch {
 	case m.loading:
-		return theme.Dim().Render("Connecting to price alerts...")
+		return theme.Loading("Connecting to price alerts")
 	case m.errMsg != "":
 		return theme.Error().Render(m.errMsg)
 	case !m.registered:
-		return "Price alerts\n\nGet notifications only. No automatic selling.\n\nPress R to create a free alert account."
+		return "No active alerts\n\nGet notified when a token moves by a percentage you choose.\n\n[R] Create a free alert account\n[a] Create an alert after registration\n[t] Link Telegram for delivery\n\nAlerts only send notifications. They do not sell tokens."
 	case m.removing:
-		return "Remove " + m.items[m.cursor].TokenSymbol + " alert?\n\ny Remove   Esc Cancel"
+		it := m.items[m.cursor]
+		return fmt.Sprintf("Stop monitoring %s on %s?\n\nRule    %s %g%%\n\nYour tokens and other alerts stay unchanged.\n\n[Esc] Cancel    [y] Remove this alert", it.TokenSymbol, it.ChainKey, it.Direction, it.ThresholdPct)
 	}
 	state := "Telegram not connected. Press t to link."
 	if m.linked {
 		state = "Telegram linked. Press T to send a test."
 	}
-	rows := []string{theme.Text().Render("Price alerts - no automatic selling"), state, ""}
+	rows := []string{theme.Text().Render("Notifications only. No automatic selling."), state, ""}
+	if len(m.items) > 0 {
+		rows = append(rows, theme.Dim().Render("  Asset       Chain      Rule               State"))
+	}
 	if len(m.items) == 0 && m.loaded {
 		rows = append(rows, theme.Dim().Render("Press a to create your first alert."))
 	}
-	pageSize := max(1, m.height-10)
+	pageSize := max(1, m.height-12)
 	if m.link != nil {
 		pageSize = max(1, pageSize-6)
 	}
 	start := max(0, m.cursor-pageSize+1)
 	for i := start; i < min(len(m.items), start+pageSize); i++ {
 		it := m.items[i]
-		line := fmt.Sprintf("%s  %s %g%%  %s", it.TokenSymbol, it.Direction, it.ThresholdPct, it.ChainKey)
+		status := "Active"
 		if !it.IsActive {
-			line += " [paused]"
+			status = "Paused"
 		}
+		line := fmt.Sprintf("%-11s %-10s %-18s %s", it.TokenSymbol, it.ChainKey, fmt.Sprintf("%s %g%%", it.Direction, it.ThresholdPct), status)
 		if i == m.cursor {
 			rows = append(rows, theme.Text().Render("▸ "+line))
 		} else {
@@ -194,7 +215,7 @@ func (m Model) body() string {
 	rows = append(rows, "")
 	if m.link != nil {
 		rows = append(rows,
-			theme.Text().Render("Open this private link and press Start.\nExpires "+m.link.ExpiresAt+"\nPress r to check the link."),
+			theme.Text().Render("Open this private link on your device. Press Start.\nExpires "+m.link.ExpiresAt+"\nPress r to check the link."),
 			theme.Dim().Render(m.link.DeepLink),
 		)
 	}

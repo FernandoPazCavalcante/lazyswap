@@ -45,6 +45,8 @@ func (p inputPolicy) extendedCommands(args []string) (int, bool) {
 	switch {
 	case len(args) >= 2 && args[0] == "wallets" && args[1] == "create":
 		return p.createWallet(args[2:]), true
+	case match("mcp", "--status"), match("mcp", "--status", "--json"):
+		return sessionStatus(len(args) == 3), true
 	case match("mcp", "--check"), match("mcp", "--check", "--json"):
 		return localCheck(len(args) == 3), true
 	case match("swap", "--interactive"):

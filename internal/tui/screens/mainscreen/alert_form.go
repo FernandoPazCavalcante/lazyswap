@@ -59,7 +59,8 @@ func (m Model) newAlert(sel *balance.TokenBalance) Model {
 }
 
 func (a alertForm) body() string {
-	return menu(a.field, "Token       "+a.tokens[a.index].Symbol+" / "+a.network, "Direction   "+directions[a.direction], "Change (%)  "+a.input.View(), "Save alert") + "\n\nOnly sends notifications. No automatic selling.\n" + a.err + "\nUp/Down Move   Left/Right Change   Enter Next   Esc Cancel"
+	rule := fmt.Sprintf("Notify me when %s moves %s (%s%%).", a.tokens[a.index].Symbol, []string{"in either direction", "up", "down"}[a.direction], a.input.Value())
+	return menu(a.field, "Token       "+a.tokens[a.index].Symbol+" / "+a.network, "Direction   "+directions[a.direction], "Change (%)  "+a.input.View(), "Save alert") + "\n\n" + rule + "\nOnly sends notifications. No automatic selling.\n" + a.err + "\nUp/Down Move   Left/Right Change   Enter Next   Esc Cancel"
 }
 
 func (m Model) alertUpdate(msg tea.Msg) (Model, tea.Cmd) {

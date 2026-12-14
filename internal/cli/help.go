@@ -17,6 +17,7 @@ func interactive() bool {
 type topic struct{ name, summary, example string }
 
 var topics = []topic{
+	{"terminal", "Keyboard shortcuts and session status", "Ctrl+P  Find an action    ?  Help    h  Session history\n1 Tokens   2 Alerts   3 Settings   4 Bitcoin quotes   5 AI Agents\nSelect a token and press Enter for market data or s to start a swap.\nAmount: u changes units, x reverses the pair, Alt+1 to Alt+4 use balance presets.\nAI Agents: t tests the local server, p shows prompts, v explains access, b shows sessions.\nlazyswap mcp --status [--json] lists recent local sessions without starting a server.\nUse --no-input with a command to disable questions. It never implies --yes."},
 	{"setup", "Create or import a wallet", "Run lazyswap, choose a local password, then select Create or Import.\nWrite the recovery words on paper. Never share them. Test wallets only."},
 	{"wallets", "List addresses", "lazyswap wallets list [--json]\nSee lazyswap help wallets create. Import or remove wallets in the app."},
 	{"wallets create", "Create with an encrypted backup", "lazyswap wallets create --keystore ~/new-wallet.json [--json]\nUse a new file and a separate backup password. Keep both safe. Test wallets only."},
@@ -126,7 +127,7 @@ func printTopic(name string) int {
 func commandNames() []string {
 	var names []string
 	for _, t := range topics {
-		if !strings.Contains(t.name, " ") && t.name != "setup" {
+		if !strings.Contains(t.name, " ") && t.name != "setup" && t.name != "terminal" {
 			names = append(names, t.name)
 		}
 	}

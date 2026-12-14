@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -198,4 +199,17 @@ func AlertError(err error) string {
 		}
 	}
 	return "Cannot reach price alerts. Check your connection and retry."
+}
+
+type PriceSample struct {
+	USD float64   `json:"priceUsd"`
+	At  time.Time `json:"fetchedAt"`
+}
+
+// PriceHistory uses the public endpoint without sending wallet or account data.
+func PriceHistory(ctx context.Context, network, address string) ([]PriceSample, error) {
+	var rows []PriceSample
+	path := "/api/v1/prices/" + url.PathEscape(network) + "/" + url.PathEscape(address) + "/history?period=24h"
+	err := NewMonitor("", "").do(ctx, http.MethodGet, path, nil, &rows)
+	return rows, err
 }

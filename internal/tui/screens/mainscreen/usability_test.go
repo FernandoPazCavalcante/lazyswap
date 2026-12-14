@@ -46,8 +46,12 @@ func TestAlertShortcutUsesRealTab(t *testing.T) {
 func TestEmptyStoreGuidesSetup(t *testing.T) {
 	m, _ := newModel(t).Update(walletsRefreshedMsg{})
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.mode != modeConfirmCreate {
+		t.Fatal("missing privacy warning before showing recovery words")
+	}
+	m, _ = m.Update(press("y"))
 	if m.mode != modeSeed {
-		t.Fatal("Enter should start backup")
+		t.Fatal("y should start backup")
 	}
 }
 

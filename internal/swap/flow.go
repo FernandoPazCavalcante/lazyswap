@@ -42,6 +42,7 @@ type FlowQuote struct {
 	Slippage      float64 `json:"slippage"`
 	NeedsApproval bool    `json:"needsApproval"`
 
+	TokenInput      bool      `json:"-"`
 	ExpiresAt       time.Time `json:"-"`
 	SourceGasBudget string    `json:"-"`
 

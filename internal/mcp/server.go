@@ -126,6 +126,8 @@ func Run(ctx context.Context, opts Options) error {
 
 	srv := sdk.NewServer(&sdk.Implementation{Name: "lazyswap", Version: opts.Version}, nil)
 	s.register(srv)
+	stop := s.reportSessions()
+	defer stop()
 	return srv.Run(ctx, &sdk.StdioTransport{})
 }
 

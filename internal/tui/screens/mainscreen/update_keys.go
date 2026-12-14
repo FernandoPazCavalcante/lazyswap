@@ -67,6 +67,7 @@ func (m Model) actionKey(k tea.KeyMsg) (Model, tea.Cmd, bool) {
 		if m.focus == focusLeft {
 			m.focus = focusRight
 		} else {
+			m.activeTab = tabTokens
 			m.focus = focusLeft
 		}
 		m.applyFocusStyles()
@@ -136,15 +137,18 @@ func (m Model) openSwapOverlay() (Model, tea.Cmd) {
 		return m, nil
 	}
 	cached, ok := m.balanceCache[m.current.Address]
-	if !ok || len(cached) == 0 || m.balanceErr[m.current.Address] {
+	if !ok || len(cached) == 0 || m.balanceErr[m.current.Address] || m.tokens.Loading() {
 		m.errMsg = "Balances unavailable. Press r to refresh before swapping."
 		return m, nil
 	}
 	m.errMsg = ""
 	m.swap = swapoverlay.New(cached, m.balSvc.Chain())
+	if t := m.tokens.Selected(); t != nil {
+		m.swap.SelectSource(t.Address)
+	}
 	m.swap.StartAfter(m.swapRequest)
 	m.swap.SetContext(m.current.Address, m.chainName(), m.chainKey)
-	m.swap.SetSize(m.width, m.height)
+	m.swap.SetSize(m.width, m.height-3)
 	m.mode = modeSwap
 	return m, m.swap.Init()
 }

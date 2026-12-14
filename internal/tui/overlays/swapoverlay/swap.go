@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -33,10 +34,11 @@ type CancelMsg struct{}
 // QuoteRequestMsg is emitted when the user finalises from/to/amount.
 // The parent should run a Flow.Quote and send back QuoteResultMsg.
 type QuoteRequestMsg struct {
-	ID        uint64
-	From      swap.TokenInfo
-	To        swap.TokenInfo
-	USDAmount string
+	TokenAmount string
+	ID          uint64
+	From        swap.TokenInfo
+	To          swap.TokenInfo
+	USDAmount   string
 }
 
 // ExecuteRequestMsg is emitted when the user confirms the preview.
@@ -83,6 +85,7 @@ const (
 
 // Model is the overlay state.
 type Model struct {
+	quoteOnly     bool
 	from, to      list.Model
 	amount        textinput.Model
 	step          step
@@ -90,6 +93,8 @@ type Model struct {
 
 	choices                        []list.Item
 	address, network, chainKey     string
+	tokenInput                     bool
+	started                        time.Time
 	quotedAt                       time.Time
 	requestID                      uint64
 	confirm, acknowledged, details bool
@@ -97,10 +102,11 @@ type Model struct {
 	selectedTo                     Item
 	usdAmount                      string
 
-	quote    *swap.FlowQuote
-	quoteErr string
-	execMsg  string // status banner during stepExecuting
-	execRes  *swap.FlowResult
+	quote                     *swap.FlowQuote
+	quoteErr                  string
+	execHash, fee, copyStatus string
+	execMsg                   string // status banner during stepExecuting
+	execRes                   *swap.FlowResult
 
 	risk        *safety.Report
 	riskPending bool
@@ -132,7 +138,7 @@ func (m Model) Init() tea.Cmd { return nil }
 // SetSize lays out the inner widgets.
 func (m *Model) SetSize(w, h int) {
 	m.width, m.height = w, h
-	listW := clampInt(w-8, 30, 80)
+	listW := clampInt(w-8, 30, 72)
 	listH := clampInt(h-12, 6, 18)
 	m.from.SetSize(listW, listH)
 	m.to.SetSize(listW, listH)
@@ -166,6 +172,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.riskPending = false
 		return m, nil
 
+	case swap.Progress:
+		m.execMsg, m.execHash, m.fee = msg.Stage, msg.Hash, msg.Fee
+		return m, nil
 	case ExecutionResultMsg:
 		r := msg.Result
 		m.execRes = &r
@@ -197,7 +206,13 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 	case stepExecuting:
 		return m, nil
 	case stepDone:
-		// Any key dismisses.
+		if msg.String() == "c" && m.execHash != "" {
+			m.copyStatus = "Transaction hash copied."
+			if clipboard.WriteAll(m.execHash) != nil {
+				m.copyStatus = "Clipboard unavailable. Select the hash above."
+			}
+			return m, nil
+		}
 		return m, func() tea.Msg { return CancelMsg{} }
 	}
 	return m, nil
@@ -207,6 +222,7 @@ func (m Model) handleFromStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 	if msg.Type == tea.KeyEnter {
 		if it, ok := m.from.SelectedItem().(Item); ok {
 			m.selectedFrom = it
+			m.setUnit(false)
 			var dest []list.Item
 			for _, row := range m.choices {
 				if !strings.EqualFold(row.(Item).Address, it.Address) {
@@ -243,15 +259,29 @@ func (m Model) handleToStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 }
 
 func (m Model) handleAmountStep(msg tea.KeyMsg) (Model, tea.Cmd) {
+	if next, ok := m.amountShortcut(msg); ok {
+		return next, nil
+	}
 	if msg.Type == tea.KeyEnter {
 		v := strings.Replace(strings.TrimSpace(m.amount.Value()), ",", ".", 1)
-		amount, err := strconv.ParseFloat(v, 64)
-		if err != nil || !(amount > 0 && amount <= math.MaxFloat64) {
+		token, usd := "", v
+		if m.tokenInput {
+			token, usd = v, ""
+			raw, err := balance.ParseUnits(v, m.selectedFrom.Decimals)
+			if err != nil || raw.Sign() <= 0 || m.selectedFrom.Raw == nil || raw.Cmp(m.selectedFrom.Raw) > 0 {
+				m.quoteErr = "Enter a positive token amount within your balance."
+				return m, nil
+			}
+			if m.selectedFrom.Address == balance.NativeAddress && raw.Cmp(m.selectedFrom.Raw) == 0 {
+				m.quoteErr = "Leave some native tokens for network fees."
+				return m, nil
+			}
+		} else if amount, err := strconv.ParseFloat(v, 64); err != nil || !(amount > 0 && amount <= math.MaxFloat64) {
 			m.quoteErr = "Enter a positive USD amount, e.g. 5.00."
 			return m, nil
 		}
 		m.requestID++
-		m.usdAmount = v
+		m.usdAmount = usd
 		m.step = stepPreview
 		m.quoteErr = ""
 		m.quote = nil
@@ -266,7 +296,7 @@ func (m Model) handleAmountStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 				ID:        m.requestID,
 				From:      m.selectedFrom.toTokenInfo(),
 				To:        m.selectedTo.toTokenInfo(),
-				USDAmount: v,
+				USDAmount: usd, TokenAmount: token,
 			}
 		}
 	}
@@ -299,11 +329,11 @@ func (m Model) handlePreviewStep(msg tea.KeyMsg) (Model, tea.Cmd) {
 	if key == "n" {
 		return m.stepBack()
 	}
-	if key == "r" && m.quoteErr != "" {
+	if key == "r" && (m.quoteErr != "" || m.expired()) {
 		m.step = stepAmount
 		return m.handleAmountStep(tea.KeyMsg{Type: tea.KeyEnter})
 	}
-	if m.quote == nil || m.riskPending || m.quoteErr != "" {
+	if m.quote == nil || m.riskPending || m.quoteErr != "" || m.expired() {
 		return m, nil
 	}
 	return m.reviewKey(key)
@@ -318,6 +348,12 @@ func (m Model) reviewKey(key string) (Model, tea.Cmd) {
 	if m.details {
 		return m, nil
 	}
+	if m.quoteOnly || !m.termsFit() {
+		if key == "enter" {
+			return m.stepBack()
+		}
+		return m, nil
+	}
 	if m.needsWarning() {
 		if key == "R" {
 			m.acknowledged = true
@@ -325,15 +361,16 @@ func (m Model) reviewKey(key string) (Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
-	case "up", "k":
+	case "up", "k", "left":
 		m.confirm = false
-	case "down", "j":
+	case "down", "j", "right":
 		m.confirm = true
 	case "enter", "y":
 		if key == "enter" && !m.confirm {
 			return m.stepBack()
 		}
 		m.step = stepExecuting
+		m.started = time.Now()
 		m.execMsg = "Checking the reviewed terms before sending..."
 		reviewed := swap.ReviewedSwap{WalletAddress: m.address, ChainKey: m.chainKey, Quote: *m.quote, QuotedAt: m.quotedAt}
 		return m, func() tea.Msg {
@@ -363,4 +400,14 @@ func (m Model) stepBack() (Model, tea.Cmd) {
 		return m, func() tea.Msg { return CancelMsg{} }
 	}
 	return m, nil
+}
+
+func (m *Model) PreviewOnly() { m.quoteOnly = true }
+func (m *Model) SelectSource(address string) {
+	for i, it := range m.from.Items() {
+		if strings.EqualFold(it.(Item).Address, address) {
+			m.from.Select(i)
+			return
+		}
+	}
 }

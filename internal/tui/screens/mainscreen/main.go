@@ -42,6 +42,12 @@ const (
 	modeExport
 	modeReset
 	modeAlertForm
+	modePalette
+	modeHistory
+	modeMarket
+	modePrompts
+	modeProfiles
+	modeSessions
 )
 
 type focused int
@@ -72,6 +78,7 @@ const (
 
 // Model owns the main-screen state machine.
 type Model struct {
+	desk
 	dao          *walletpkg.DAO
 	svc          *walletpkg.Service
 	balSvc       *balance.Service
@@ -198,48 +205,24 @@ func (m *Model) persistChain(key string) {
 }
 
 // Init kicks off the initial wallet load.
-func (m Model) Init() tea.Cmd { return refreshWalletsCmd(m.svc) }
+func (m Model) Init() tea.Cmd { return tea.Batch(refreshWalletsCmd(m.svc), tick(), readSessions) }
 
-// footerRows is the number of rows reserved below the panels: one for the
-// optional error line + one for the status bar. Kept constant so panel sizes
-// don't shift when an error appears.
-const footerRows = 2
-
-// tabHeaderRows is the single row reserved at the top of the right column for
-// the tab bar (mirrors right-panel.ts tabHeader).
-const tabHeaderRows = 1
-
-// SetSize lays out the inner components against the outer terminal size.
 func (m *Model) SetSize(w, h int) {
 	m.width, m.height = w, h
-	leftW := w / 3
-	if leftW < 24 {
-		leftW = 24
+	left, right := w, w
+	if w >= 80 {
+		left = w / 3
+		right = w - left
 	}
-	rightW := w - leftW
-	if rightW < 1 {
-		rightW = 1
-	}
-	bodyH := h - footerRows
-	if bodyH < 1 {
-		bodyH = 1
-	}
-	rightH := bodyH - tabHeaderRows
-	if rightH < 1 {
-		rightH = 1
-	}
-	if w < 80 {
-		leftW = w
-		rightW = w
-	}
-	m.panel.SetSize(leftW, bodyH)
-	m.tokens.SetSize(rightW, rightH)
-	m.alerts.SetSize(rightW, rightH)
-	m.settings.SetSize(rightW, rightH)
-	m.swapbtc.SetSize(rightW, rightH)
+	rows := max(3, h-4-m.cardHeight()-m.logHeight())
+	m.panel.SetSize(left, rows)
+	m.tokens.SetSize(right, rows)
+	m.alerts.SetSize(m.pageWidth(), max(3, h-4))
+	m.settings.SetSize(m.pageWidth(), max(3, h-4))
+	m.swapbtc.SetSize(m.pageWidth(), max(3, h-4))
 	m.imp.SetSize(w, h)
 	if m.mode == modeSwap {
-		m.swap.SetSize(w, h)
+		m.swap.SetSize(w, h-3)
 	}
 	m.seed.SetSize(w, h)
 	m.applyFocusStyles()

@@ -26,7 +26,7 @@ func (i Item) FilterValue() string { return i.W.Address }
 
 func (i Item) Title() string {
 	if i.Default {
-		return shortAddr(i.W.Address) + " [Default]"
+		return shortAddr(i.W.Address) + " ★"
 	}
 	return shortAddr(i.W.Address)
 }
@@ -46,6 +46,7 @@ func New() Model {
 	l := list.New(nil, theme.ListDelegate{}, 28, 10)
 	l.Title = "Wallets"
 	l.DisableQuitKeybindings()
+	l.SetShowTitle(false)
 	l.SetShowHelp(false)
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(false)
@@ -66,7 +67,7 @@ func (m *Model) SetSize(width, height int) {
 	if inner < 1 {
 		inner = 1
 	}
-	innerW := width - 2
+	innerW := width - 4
 	if innerW < 1 {
 		innerW = 1
 	}
@@ -126,18 +127,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 // border adds 2 to each axis, so we subtract 2 here to honour the outer
 // footprint stored in m.width / m.height.
 func (m Model) View() string {
-	w, h := m.width-2, m.height-2
-	if w < 1 {
-		w = 1
-	}
-	if h < 1 {
-		h = 1
-	}
-	border := theme.Border(m.focused).Width(w).Height(h)
+	title := fmt.Sprintf("Wallets (%d)", len(m.list.Items()))
+	body := "\n" + m.list.View()
 	if len(m.list.Items()) == 0 {
-		return border.Padding(0, 1).Render("Wallets\n\nNo wallets yet.\n\nc Create\ni Import\n5 Connect AI")
+		body = "\nNo wallets yet.\n\n[c] Create wallet\n[i] Import wallet\n[5] Connect AI"
 	}
-	return border.Render(m.list.View())
+	return theme.Box(m.width, m.height, title, body, m.focused)
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────────

@@ -36,6 +36,8 @@ type ExecutionResult struct {
 // Executor signs and broadcasts swap + approval txs against a Uniswap V2-like
 // router. Mirrors swap-executor.service.ts.
 type Executor struct {
+	reviewed   bool
+	report     func(Progress)
 	chain      chain.Config
 	client     *ethclient.Client
 	privateKey *ecdsa.PrivateKey
@@ -104,7 +106,7 @@ func (e *Executor) ApproveToken(ctx context.Context, tokenAddr, amount string) (
 	if err != nil {
 		return "", fmt.Errorf("approve: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Approval")
 	if err != nil {
 		return "", fmt.Errorf("approve wait: %w", err)
 	}
@@ -158,7 +160,7 @@ func (e *Executor) ExecuteSwap(
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swap: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Swap")
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swap wait: %w", err)
 	}
@@ -216,7 +218,7 @@ func (e *Executor) ExecuteBuyWithNative(
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactETHForTokens: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Swap")
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactETHForTokens wait: %w", err)
 	}
@@ -274,7 +276,7 @@ func (e *Executor) ExecuteSellForNative(
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactTokensForETH: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Swap")
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactTokensForETH wait: %w", err)
 	}

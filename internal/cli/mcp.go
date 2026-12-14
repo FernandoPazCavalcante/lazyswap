@@ -66,3 +66,23 @@ func localCheck(asJSON bool) int {
 	}
 	return 0
 }
+
+func sessionStatus(asJSON bool) int {
+	rows := mcp.Sessions()
+
+	if asJSON {
+		return emit(map[string]any{"sessions": rows})
+	}
+	if len(rows) == 0 {
+		fmt.Println("No recent MCP sessions in this data folder.")
+		return 0
+	}
+	for _, s := range rows {
+		fmt.Printf("%s   %s", s.Updated.Local().Format("15:04:05"), s.Profile)
+		if s.Profile == "Trader" {
+			fmt.Printf("   $%.2f per trade   $%.2f of $%.2f remaining", s.Cap, max(0, s.Limit-s.Reserved), s.Limit)
+		}
+		fmt.Println()
+	}
+	return 0
+}

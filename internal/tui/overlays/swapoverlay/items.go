@@ -2,6 +2,7 @@ package swapoverlay
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/list"
@@ -21,6 +22,7 @@ type Item struct {
 	Balance  string // human, may be "0.00"
 	USDValue string // may be ""
 	Owned    bool
+	Raw      *big.Int
 }
 
 func (i Item) FilterValue() string { return i.Symbol }
@@ -55,7 +57,7 @@ func buildFromItems(balances []balance.TokenBalance) []list.Item {
 			Symbol:   b.Symbol,
 			Address:  b.Address,
 			Decimals: b.Decimals,
-			Balance:  b.Balance,
+			Balance:  b.Balance, Raw: b.BalanceRaw,
 			USDValue: b.USDValue,
 			Owned:    true,
 		}))
@@ -112,7 +114,7 @@ func buildToItems(balances []balance.TokenBalance, c chain.Config) []list.Item {
 			Symbol:   b.Symbol,
 			Address:  b.Address,
 			Decimals: b.Decimals,
-			Balance:  b.Balance,
+			Balance:  b.Balance, Raw: b.BalanceRaw,
 			USDValue: b.USDValue,
 			Owned:    true,
 		})

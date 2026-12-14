@@ -73,18 +73,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
-	box := theme.Border(true).
-		Width(max(20, min(64, m.width-4))).
-		Padding(1, 2).
-		Render(lipgloss.JoinVertical(
-			lipgloss.Left,
-			theme.Text().Bold(true).Render("Import wallet"),
-			"",
-			theme.Dim().Render("Enter your 12 or 24 recovery words in order."),
-			"",
-			m.input.View(),
-		))
-
+	state := "✓ Input hidden"
+	if m.input.EchoMode == textinput.EchoNormal {
+		state = "! Words visible on screen"
+	}
+	body := "\nEnter your 12 or 24 recovery words in order.\n\n" + m.input.View() + "\n\n" + state + "\nUse spaces between words. Check spelling and order.\nOnly reveal words when your screen is private."
+	box := theme.Box(min(72, m.width), min(13, m.height-3), "Import wallet", body, true)
 	rows := []string{box}
 	if m.errMsg != "" {
 		rows = append(rows, theme.Error().Render(m.errMsg))

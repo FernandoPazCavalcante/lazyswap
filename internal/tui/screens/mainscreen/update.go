@@ -11,7 +11,7 @@ import (
 // panel requests) first, then mode-specific handling (overlays and
 // confirmations), then normal-mode key bindings, and finally routing to the
 // focused panel.
-func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) dispatch(msg tea.Msg) (Model, tea.Cmd) {
 	if ws, ok := msg.(tea.WindowSizeMsg); ok {
 		m.SetSize(ws.Width, ws.Height)
 		return m, nil

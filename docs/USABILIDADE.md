@@ -1,5 +1,7 @@
 # LazySwap · uso por traders que trabalham com IA
 
+Este relatório descreve a primeira página. Veja também as [capturas das duas etapas e o roteiro de teste](REDESIGN.md).
+
 ## 1. Resumo
 
 Na versão `0e461b7`, mover o cursor alterava a carteira padrão usada pela CLI e pelos agentes.

@@ -125,7 +125,7 @@ func (m *Model) SetSize(w, h int) {
 		listW = 10
 	}
 	// Leave room for the border, title, amount, hint, and validation feedback.
-	listH := h - 11
+	listH := h - 14
 	if listH < 3 {
 		listH = 3
 	}
@@ -196,3 +196,5 @@ func clampInt(v, lo, hi int) int {
 	}
 	return v
 }
+
+func (m Model) AtStart() bool { return m.state == stateForm && m.field == fieldToken }

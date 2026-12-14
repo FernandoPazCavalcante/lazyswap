@@ -12,6 +12,7 @@ import (
 	"github.com/FernandoPazCavalcante/lazyswap/internal/applog"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/chain"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/safety"
+	"github.com/FernandoPazCavalcante/lazyswap/internal/swap"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/tui/overlays/importoverlay"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/tui/overlays/swapoverlay"
 )
@@ -69,7 +70,7 @@ func (m Model) onSwapQuoteRequest(msg swapoverlay.QuoteRequestMsg) (Model, tea.C
 	if msg.ID != m.swapRequest || m.mode != modeSwap || !m.swap.Previewing() || m.flowSvc == nil {
 		return m, nil
 	}
-	return m, m.quoteCmds(msg.From, msg.To, msg.USDAmount)
+	return m, m.quoteCmds(msg.From, msg.To, msg.USDAmount, msg.TokenAmount)
 }
 
 func (m Model) onSwapExecuteRequest(msg swapoverlay.ExecuteRequestMsg) (Model, tea.Cmd) {
@@ -78,7 +79,11 @@ func (m Model) onSwapExecuteRequest(msg swapoverlay.ExecuteRequestMsg) (Model, t
 	}
 	applog.Tracef("mainscreen — executing swap %s → %s $%s for %s",
 		msg.From.Symbol, msg.To.Symbol, msg.USDAmount, m.current.Address)
-	return m, executeSwapCmd(m.flowSvc, m.current.PrivateKey, msg.Reviewed)
+	if m.mode != modeSwap || !m.swap.Executing() || m.updates != nil || m.flowSvc == nil {
+		return m, nil
+	}
+	m.updates = make(chan swap.Progress, 8)
+	return m, executeSwapCmd(m.flowSvc, m.current.PrivateKey, msg.Reviewed, m.updates)
 }
 
 func (m Model) onSwapQuoteResult(msg swapQuoteMsg) (Model, tea.Cmd) {
@@ -110,6 +115,8 @@ func (m Model) onSwapQuoteResult(msg swapQuoteMsg) (Model, tea.Cmd) {
 
 func (m Model) onSwapExecResult(msg swapExecMsg) (Model, tea.Cmd) {
 	applog.Infof("swap result success=%v tx=%s err=%s", msg.result.Success, msg.result.TxHash, msg.result.Err)
+	m.drainProgress()
+	m.updates = nil
 	m.swap, _ = m.swap.Update(swapoverlay.ExecutionResultMsg{Result: msg.result})
 	// On success, drop the stale cache AND refetch so the swapped-in token
 	// shows up without the user pressing 'r'.
