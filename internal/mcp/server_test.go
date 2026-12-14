@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FernandoPazCavalcante/lazyswap/internal/balance"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/paths"
@@ -184,5 +186,33 @@ func TestRunRejectsTotalBelowPerSwapCap(t *testing.T) {
 	err := Run(context.Background(), Options{AllowTrading: true, MaxUSD: 50, MaxUSDTotal: 10})
 	if err == nil {
 		t.Fatal("expected --max-usd-total below --max-usd to be rejected")
+	}
+}
+
+func TestTradingRequiresInitializedWallet(t *testing.T) {
+	newTestServer(t, Options{})
+	t.Setenv("LAZYSWAP_PASSWORD", "fixture")
+	if err := Run(t.Context(), Options{AllowTrading: true, MaxUSD: 10}); err != wallet.ErrNotInitialised {
+		t.Fatalf("expected uninitialized wallet refusal, got %v", err)
+	}
+}
+
+func TestReadOnlyStdioStopsOnEOF(t *testing.T) {
+	newTestServer(t, Options{})
+	t.Setenv("LAZYSWAP_PASSWORD", "")
+	input, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = input
+	defer func() { os.Stdin = old; _ = input.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := Run(ctx, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctx.Err(); err != nil {
+		t.Fatal(err)
 	}
 }

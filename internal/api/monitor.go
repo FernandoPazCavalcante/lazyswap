@@ -67,9 +67,13 @@ func (m *Monitor) do(ctx context.Context, method, path string, body, out any) er
 		return fmt.Errorf("lazyswap api unreachable: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	const maxResponseBytes = 1 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(raw) > maxResponseBytes {
+		return fmt.Errorf("lazyswap api: response exceeds %d bytes", maxResponseBytes)
 	}
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil {

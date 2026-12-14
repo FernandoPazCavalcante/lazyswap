@@ -278,6 +278,12 @@ func TestInstallRefusesABadArchive(t *testing.T) {
 			wantIn:  "not a sha256",
 		},
 		{
+			name:    "truncated sha256",
+			archive: tarGz(t, binaryName, good, tar.TypeReg),
+			sum:     strings.Repeat("ab", 31),
+			wantIn:  "not a sha256",
+		},
+		{
 			name:    "empty checksum file",
 			archive: tarGz(t, binaryName, good, tar.TypeReg),
 			sum:     "   \n",

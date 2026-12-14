@@ -73,3 +73,19 @@ func TestDevNullSilent(t *testing.T) {
 	// Should not panic and should produce no readable artifact.
 	Info("nothing to see here")
 }
+
+func TestNewLogIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logs", "app.log")
+	defer SetPath(Path())
+	SetPath(path)
+	Info("fixture")
+	for _, name := range []string{filepath.Dir(path), path} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			t.Errorf("unexpected group or other permissions: %v", info.Mode())
+		}
+	}
+}
