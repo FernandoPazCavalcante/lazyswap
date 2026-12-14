@@ -102,7 +102,6 @@ func Run(ctx context.Context, opts Options) error {
 	s := &server{
 		dao:    dao,
 		opts:   opts,
-		pw:     os.Getenv("LAZYSWAP_PASSWORD"),
 		safety: safety.New(),
 		flows:  map[string]*swap.Flow{},
 		bals:   map[string]*balance.Service{},
@@ -111,6 +110,7 @@ func Run(ctx context.Context, opts Options) error {
 		// The password comes from the environment only — never from a tool
 		// parameter, so it can never land in an agent's context. Verify it now
 		// so a typo fails at startup, not at the first swap_execute.
+		s.pw = os.Getenv("LAZYSWAP_PASSWORD")
 		if s.pw == "" {
 			return errors.New("--allow-trading requires LAZYSWAP_PASSWORD to be set")
 		}

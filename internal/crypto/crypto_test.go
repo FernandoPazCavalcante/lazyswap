@@ -154,3 +154,21 @@ func flipFirstHex(s string) string {
 	}
 	return string(swapped) + s[1:]
 }
+
+func TestDecryptRejectsModifiedIVAndTag(t *testing.T) {
+	svc, err := New(make([]byte, KeyLength))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := svc.Encrypt("fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, field := range []string{"IV", "tag"} {
+		parts := strings.Split(env, ":")
+		parts[i] = flipFirstHex(parts[i])
+		if got, err := svc.Decrypt(strings.Join(parts, ":")); err == nil || got != "" {
+			t.Errorf("modified %s must fail without returning plaintext", field)
+		}
+	}
+}

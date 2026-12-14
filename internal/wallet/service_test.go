@@ -137,3 +137,22 @@ func TestDeleteRemovesRow(t *testing.T) {
 		t.Errorf("expected empty after delete, got %d", len(all))
 	}
 }
+
+func TestImportPersistsEncryptedSecrets(t *testing.T) {
+	svc := newSvc(t)
+	if _, err := svc.Import(hardhatMnemonic); err != nil {
+		t.Fatal(err)
+	}
+	row, err := svc.dao.GetByAddress(hardhatAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []struct{ stored, want string }{
+		{row.PrivateKey, hardhatPrivKey}, {row.Mnemonic, hardhatMnemonic},
+	} {
+		got, err := svc.crypto.Decrypt(field.stored)
+		if err != nil || got != field.want || strings.Contains(field.stored, field.want) {
+			t.Error("expected a separately encrypted wallet secret")
+		}
+	}
+}

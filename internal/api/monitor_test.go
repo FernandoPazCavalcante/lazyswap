@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -118,5 +119,21 @@ func TestMonitorRemoveAndTelegramLink(t *testing.T) {
 	}
 	if link.Code != "123456" || link.DeepLink == "" {
 		t.Fatalf("bad link: %+v", link)
+	}
+}
+
+func TestMonitorResponseLimit(t *testing.T) {
+	const data = `{"success":true,"data":{"apiKey":"fixture"}}`
+	body := data + strings.Repeat(" ", (1<<20)-len(data))
+	for _, extra := range []string{"", " "} {
+		srv, _ := monitorServer(t, map[string]string{"POST /api/v1/auth/register": body + extra})
+		m := NewMonitor(srv.URL, "")
+		_, err := m.Register(t.Context())
+		if extra == "" && (err != nil || !m.HasKey()) {
+			t.Fatalf("response at limit: %v", err)
+		}
+		if extra != "" && (err == nil || m.HasKey()) {
+			t.Fatal("oversized response accepted")
+		}
 	}
 }

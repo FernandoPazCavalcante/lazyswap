@@ -201,6 +201,7 @@ func readKeystorePassphrase() (string, error) {
 func promptHidden(fd int, label string) (string, error) {
 	fmt.Fprint(os.Stderr, label)
 	b, err := term.ReadPassword(fd)
+	defer clear(b)
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
 		return "", fmt.Errorf("read passphrase: %w", err)
