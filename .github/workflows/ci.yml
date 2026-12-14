@@ -5,6 +5,11 @@ on:
   push:
     branches: [master]
 
+# Supersede stale PR runs while keeping each master push independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -52,28 +57,29 @@ jobs:
       - run: LAZYSWAP_TEST=1 go test -tags e2e -race -count=1 ./e2e/...
 
   mutation-report:
-    # Report-only on PRs: never blocks, posts efficacy to the job summary.
+    # Only exercise changed lines here. Nightly enforces the full 50% gate.
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 60
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Gremlins runs git diff --merge-base against the event's base SHA.
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
+      - run: bash scripts/mutation-report-test.sh
       - run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.5.0
-      - run: LAZYSWAP_TEST=1 gremlins unleash --output=mutation-results.json || true
-      - name: Summarize
-        run: |
-          if [ -f mutation-results.json ]; then
-            jq -r '"Mutation efficacy: \(.efficacy // "n/a")% — killed \(.killed // 0), lived \(.lived // 0), not covered \(.not_covered // 0)"' \
-              mutation-results.json >> "$GITHUB_STEP_SUMMARY" || true
-          else
-            echo "No mutation results produced" >> "$GITHUB_STEP_SUMMARY"
-          fi
+      - name: Test mutations on changed lines (5 minute budget)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          LAZYSWAP_TEST: "1"
+        run: bash scripts/mutation-report.sh
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: mutation-results
           path: mutation-results.json

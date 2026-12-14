@@ -105,8 +105,8 @@ also runs the test suite and an e2e job.
   config instead.
 - Limits worth knowing before you write: cyclomatic complexity 15, functions
   80 lines, files 500 lines.
-- Mutation testing (gremlins) runs report-only on PRs and blocks nightly at 50%
-  efficacy. A drop is not your problem to fix in a PR.
+- Mutation testing (gremlins) reports on changed lines for up to five minutes
+  on PRs. The full nightly suite blocks below 50% efficacy.
 
 Testing conventions:
 

@@ -10,7 +10,7 @@ quality gates every PR must pass.
 | Lint (incl. complexity/size) | cyclomatic ≤ 15/func · funcs ≤ 80 lines · files ≤ 500 lines | CI `ci.yml` → lint (golangci-lint, `.golangci.yml`) | `make lint` |
 | Tests + coverage | all green (`-race`) · total ≥ 70% excluding `internal/tui` | CI → test (`scripts/coverage-gate.sh`) | `make cover` |
 | E2E | quote-only CLI e2e + TUI smoke green | CI → e2e | `make e2e` |
-| Mutation | efficacy ≥ 50% | `nightly.yml` (blocking); PRs get a report-only job | `make mutate` |
+| Mutation | efficacy ≥ 50% | `nightly.yml` (blocking); PRs get a five-minute report on changed lines | `make mutate` |
 | Funded swap e2e | real tiny swap on bsc_testnet | nightly, only when `LAZYSWAP_E2E_MNEMONIC` secret exists | env var + `make e2e` |
 | Everything (PR mirror) | — | — | `make gate` |
 
@@ -18,8 +18,8 @@ Notes:
 - `internal/tui` is excluded from the coverage denominator (View()/layout is
   never tested, per CLAUDE.md) — its Update logic still runs in `go test ./...`
   and still counts toward mutation.
-- Mutation tool: gremlins v0.5.0 (verified against Go 1.26; dry-run showed
-  ~485 runnable mutants). If a Go upgrade breaks it, fallbacks in order:
+- Mutation tool: gremlins v0.5.0 (verified against Go 1.26). The CI report
+  marks timeouts as incomplete. If a Go upgrade breaks it, fallbacks in order:
   build gremlins from master → avito-tech/go-mutesting.
 - `release.yml` (semantic-release on master push) runs independently of CI —
   a red `ci.yml` does NOT block a release by itself. The compensating control
