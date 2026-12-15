@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Manual runs use the branch selected in the Actions UI. Pushes provide
+# the previous master SHA, which can span several commits.
+if [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]; then
+  if [[ "$GITHUB_REF" == refs/heads/master ]]; then
+    BASE_SHA="$(git rev-parse HEAD^)"
+  else
+    BASE_SHA="$(git rev-parse origin/master)"
+  fi
+fi
+
 # Avoid building the coverage profile when there are no Go sources to mutate.
 base="$(git merge-base HEAD "${BASE_SHA:?}")"
 if git diff --quiet "$base" -- '*.go' ':!*_test.go'; then

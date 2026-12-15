@@ -1,5 +1,5 @@
 # Mutation-testing config. Thresholds are intentionally NOT set here:
-# nightly CI passes --threshold-efficacy 50; the PR job runs report-only.
+# Nightly enforces 50% efficacy. The separate changed-lines report has no threshold.
 unleash:
   workers: 0
   # Cap each mutant test process group, including the Go compiler and linker.

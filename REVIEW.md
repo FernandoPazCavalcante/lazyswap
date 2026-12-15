@@ -10,7 +10,7 @@ quality gates every PR must pass.
 | Lint (incl. complexity/size) | cyclomatic ≤ 15/func · funcs ≤ 80 lines · files ≤ 500 lines | CI `ci.yml` → lint (golangci-lint, `.golangci.yml`) | `make lint` |
 | Tests + coverage | all green (`-race`) · total ≥ 70% excluding `internal/tui` | CI → test (`scripts/coverage-gate.sh`) | `make cover` |
 | E2E | quote-only CLI e2e + TUI smoke green | CI → e2e | `make e2e` |
-| Mutation | efficacy ≥ 50% | `nightly.yml` (blocking); PRs get a five-minute report on changed lines | `make mutate` |
+| Mutation | efficacy ≥ 50% | `nightly.yml` (blocking); changed-line reports run on demand and on pushes to master | `make mutate` |
 | Funded swap e2e | real tiny swap on bsc_testnet | nightly, only when `LAZYSWAP_E2E_MNEMONIC` secret exists | env var + `make e2e` |
 | Everything (PR mirror) | — | — | `make gate` |
 
@@ -18,7 +18,7 @@ Notes:
 - `internal/tui` is excluded from the coverage denominator (View()/layout is
   never tested, per CLAUDE.md) — its Update logic still runs in `go test ./...`
   but `.gremlins.yaml` excludes TUI files from mutation testing.
-- Mutation tool: gremlins v0.8.0 (`make setup-gremlins`). The PR job maps
+- Mutation tool: gremlins v0.8.0 (`make setup-gremlins`). The separate report maps
   tests to changed lines and reports incomplete runs after five minutes.
   Nightly runs the full suite. On Linux, each mutant has a 1500 MiB budget
   including the Go compiler and linker. If a Go upgrade breaks Gremlins,

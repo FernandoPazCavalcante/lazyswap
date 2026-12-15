@@ -202,13 +202,16 @@ main.go
 
 ## CI/CD
 
-Three GitHub Actions workflows:
+Four GitHub Actions workflows
 
 **`.github/workflows/ci.yml`** — runs on every PR and push to `master`:
 1. `lint` — `golangci-lint v2.15.0` (config: `.golangci.yml`).
 2. `test` — coverage gate ≥ 70% ex-TUI (`scripts/coverage-gate.sh`); uploads `coverage.out` artifact.
 3. `e2e` (needs `test`) — `go test -tags e2e -race ./e2e/...` with `LAZYSWAP_TEST=1`; funded swap self-skips (no `LAZYSWAP_E2E_MNEMONIC`).
-4. `mutation-report` — keeps `continue-on-error: true`, tests changed lines for up to five minutes and reports efficacy or an incomplete run.
+
+**`.github/workflows/mutation-report.yml`** — runs on manual dispatch and pushes to `master`.
+Tests changed lines for up to five minutes and reports efficacy or an incomplete run.
+Push reports are advisory. Manual runs surface execution failures.
 
 **`.github/workflows/nightly.yml`** — runs on schedule (`0 3 * * *`) and `workflow_dispatch`:
 1. `mutation` — **blocking**; fails when efficacy < 50% (`--threshold-efficacy 50`).

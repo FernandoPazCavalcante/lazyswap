@@ -5,14 +5,15 @@ report="$(cd "$(dirname "$0")" && pwd)/mutation-report.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-unset GIT_DIR GIT_WORK_TREE
+unset GIT_DIR GIT_WORK_TREE GITHUB_EVENT_NAME GITHUB_REF
 git init -q
 git -c user.name=Test -c user.email=test@example.invalid commit -qm base --allow-empty
 export BASE_SHA="$(git rev-parse HEAD)" GITHUB_STEP_SUMMARY="$tmp/summary"
+export EXPECTED_BASE="$BASE_SHA"
 
 # Match the pinned Gremlins JSON schema and verify the command budget.
 timeout() {
-  [[ "$*" == "--kill-after=10s 5m gremlins unleash --diff $BASE_SHA --test-selection --map-workers 2 --output=mutation-results.json" ]] || return 88
+  [[ "$*" == "--kill-after=10s 5m gremlins unleash --diff $EXPECTED_BASE --test-selection --map-workers 2 --output=mutation-results.json" ]] || return 88
   cat > mutation-results.json <<'JSON'
 {"test_efficacy":75,"mutants_killed":3,"mutants_lived":1,
  "files":[{"mutations":[{"status":"TIMED OUT"},{"status":"ERRORED"},{"status":"LIVED"}]}]}
@@ -39,6 +40,22 @@ status=0
 RESULT=9 bash "$report" || status=$?
 test "$status" -eq 9
 grep -q 'failed (exit 9)' summary
+
+# Dispatch compares the selected branch to master, or the latest master
+# commit to its first parent. Keep the two comparison commits distinct.
+git -c user.name=Test -c user.email=test@example.invalid commit --only --allow-empty -qm intermediate
+git -c user.name=Test -c user.email=test@example.invalid commit -qm change
+git update-ref refs/remotes/origin/master "$BASE_SHA"
+(
+  export GITHUB_EVENT_NAME=workflow_dispatch
+  unset BASE_SHA
+  rm mutation-results.json
+  GITHUB_REF=refs/heads/redesign bash "$report"
+  test -s mutation-results.json
+  rm mutation-results.json
+  EXPECTED_BASE="$(git rev-parse HEAD^)" GITHUB_REF=refs/heads/master bash "$report"
+  test -s mutation-results.json
+)
 
 # Exercise the installed binary. A second signal during coverage used to
 # panic in os/signal instead of reporting an interrupted run.
