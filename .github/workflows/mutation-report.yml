@@ -1,0 +1,38 @@
+name: Mutation report
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  mutation-report:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ github.event_name == 'push' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Gremlins runs git diff --merge-base against the comparison branch or commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make setup-gremlins
+      - run: bash scripts/mutation-report-test.sh
+      - name: Test mutations on changed lines (5 minute budget)
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          LAZYSWAP_TEST: "1"
+        run: bash scripts/mutation-report.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutation-results
+          path: mutation-results.json
+          if-no-files-found: ignore

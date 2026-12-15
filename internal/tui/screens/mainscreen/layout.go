@@ -2,7 +2,6 @@ package mainscreen
 
 import (
 	"fmt"
-	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -14,15 +13,14 @@ import (
 
 // ─── Tabs ──────────────────────────────────────────────────────────────────────
 
-// availableTabs returns the enabled right-panel tabs in display order. Mirrors
-// the FEATURES.tabs gate in src/common/features.ts. Settings (4) and Swap BTC
-// (5) are appended as their panels land in later phases.
+// availableTabs returns the right-panel tabs in shortcut order.
 func (m Model) availableTabs() []rightpanel.Tab {
 	return []rightpanel.Tab{
 		{Num: int(tabTokens), Label: "Tokens"},
 		{Num: int(tabAlerts), Label: "Alerts"},
 		{Num: int(tabSettings), Label: "Settings"},
-		{Num: int(tabSwapBTC), Label: "Swap BTC"},
+		{Num: int(tabSwapBTC), Label: "Bitcoin"},
+		{Num: int(tabAI), Label: "AI Agents"},
 	}
 }
 
@@ -50,19 +48,15 @@ func (m Model) capturingInput() bool {
 	}
 }
 
-// rightColumn renders the tab header stacked above the active tab's body.
-func (m Model) rightColumn() string {
-	header := theme.Text().Render(rightpanel.Header(int(m.activeTab), m.availableTabs()))
-	return lipgloss.JoinVertical(lipgloss.Left, header, m.activeTabView())
-}
-
 // activeTabView returns the View of whichever tab is currently selected.
 func (m Model) activeTabView() string {
 	switch m.activeTab {
+	case tabAI:
+		return m.aiView()
 	case tabAlerts:
 		return m.alerts.View()
 	case tabSettings:
-		return m.settings.View()
+		return m.settings.WithContext(m.walletContext()).View()
 	case tabSwapBTC:
 		return m.swapbtc.View()
 	default:
@@ -93,12 +87,49 @@ func (m *Model) onTabActivated() tea.Cmd {
 
 // ─── View ────────────────────────────────────────────────────────────────────
 
+func (m Model) sizeWarning() string {
+	if m.width == 0 {
+		return ""
+	}
+	w, h := 48, 16
+	switch m.mode {
+	case modeSeed, modeSwap:
+		w, h = 80, 24
+	}
+	if m.width >= w && m.height >= h {
+		return ""
+	}
+	if m.confirmQuit {
+		return "Discard changes and quit?\ny Quit   Esc Keep editing"
+	}
+	return fmt.Sprintf("Enlarge to %d x %d or run lazyswap --plain.\nCtrl+C Quit", w, h)
+}
+
 func (m Model) View() string {
+	if msg := m.sizeWarning(); msg != "" {
+		return msg
+	}
+	if m.confirmQuit {
+		reason := "Unsaved changes will be lost."
+		if m.mode == modeAlertForm {
+			reason = "This price alert has not been saved.\nExisting alerts will keep running."
+		}
+		return m.dialog("Discard changes and quit?", reason+"\n\n> [Esc] Keep editing    [y] Discard and quit")
+	}
+	if m.switching {
+		return m.dialog("Switching network...", theme.Loading("Please wait"))
+	}
+	if m.saving {
+		return m.dialog("Updating wallets...", theme.Loading("Please wait"))
+	}
+	if m.mode >= modeSetup {
+		return m.dialogContent()
+	}
 	if m.mode == modeImport {
 		return m.imp.View()
 	}
 	if m.mode == modeSwap {
-		return m.swap.View()
+		return m.header() + "\n" + m.swap.View() + "\n" + theme.Dim().Render(" [Esc] Back    [Ctrl+C] Quit")
 	}
 	if m.mode == modeWalletQR {
 		return m.walletQRView()
@@ -107,28 +138,15 @@ func (m Model) View() string {
 		return m.seed.View()
 	}
 
-	body := lipgloss.JoinHorizontal(lipgloss.Top, m.panel.View(), m.rightColumn())
+	return m.dashboard()
+}
 
-	if m.mode == modeConfirmCreate || m.mode == modeConfirmDelete {
-		var prompt string
-		switch m.mode {
-		case modeConfirmCreate:
-			prompt = "Create a new wallet? (y/n)"
-		case modeConfirmDelete:
-			if m.current == nil {
-				prompt = ""
-			} else {
-				prompt = fmt.Sprintf("Delete wallet %s? (y/n)", shortAddr(m.current.Address))
-			}
-		}
-		overlay := theme.Border(true).
-			Padding(1, 3).
-			Background(theme.YellowSel).
-			Render(theme.Text().Bold(true).Render(prompt))
-		if m.width > 0 && m.height > 0 {
-			return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, overlay)
-		}
-		return overlay
+func (m Model) dashboard() string {
+	if m.mode == modeConfirmCreate {
+		return m.dialog("Start a private backup", "1   Stop screen sharing. Find a private space.\n2   Write down all 12 words in order.\n3   Confirm two words to save your new wallet.\n\nAnyone with these words controls this wallet.\nYour password alone cannot restore it.\n\n[Esc] Cancel    [y] Show recovery words")
+	}
+	if m.mode == modeConfirmDelete && m.current != nil {
+		return m.dialog("Remove this wallet from this device?", m.current.Address+"\n\nYou need a backup to restore it.\n\n[Esc] Cancel    [y] Remove")
 	}
 
 	// Always render an error row (empty when no error) so panel heights stay
@@ -140,9 +158,13 @@ func (m Model) View() string {
 	} else if m.notice != "" {
 		errLine = theme.Text().Render(m.notice)
 	}
+	body := m.workspace()
 	status := m.renderStatusBar()
 
-	return lipgloss.JoinVertical(lipgloss.Left, body, errLine, status)
+	if errLine == "" {
+		errLine = theme.Dim().Render(m.actions())
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, body, lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(1).Render(errLine), status)
 }
 
 // walletQRView renders the full-screen, centered overlay showing the active
@@ -162,7 +184,10 @@ func (m Model) walletQRView() string {
 		qr = theme.Text().Render(q.ToSmallString(true))
 	}
 
-	status := theme.Dim().Render("c: copy   esc: close")
+	if m.height < lipgloss.Height(qr)+9 || m.width < 60 {
+		qr = "Enlarge the window to show the QR code."
+	}
+	status := theme.Dim().Render("c Copy   Esc Close")
 	if m.walletCopyStatus != "" {
 		status = theme.Text().Bold(true).Render(m.walletCopyStatus)
 	}
@@ -175,44 +200,37 @@ func (m Model) walletQRView() string {
 		"",
 		status,
 	)
-	box := theme.Border(true).Padding(1, 3).Render(content)
+	box := theme.Border(true).Width(min(m.width-2, 62)).Padding(1, 1).Render(content)
 	if m.width > 0 && m.height > 0 {
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 	}
 	return box
 }
 
-// renderStatusBar returns the bottom hint line, mirroring TS status-bar.ts.
+func (m Model) actions() string {
+	if m.activeTab == tabTokens && m.current == nil {
+		return " [c] Create wallet    [i] Import    [5] Connect AI    [h] History"
+	}
+	if m.focus == focusLeft {
+		return " [c] Create  [i] Import  [b] Backup  [d] Delete  [Enter] Address  [h] History"
+	}
+	switch m.activeTab {
+	case tabAlerts:
+		return " R Register   a New alert   t Telegram   r Refresh"
+	case tabAI:
+		return " [c] Copy   [t] Test   [p] Prompts   [v] Permissions   [b] Sessions"
+	case tabSettings:
+		return " Enter Select   f Set default   p Data location"
+	case tabSwapBTC:
+		return " Quotes only. No Bitcoin will be sent."
+	}
+	return " [s] Swap   [r] Refresh   [a] Alert   [Enter] Market   [h] History"
+}
+
 func (m Model) renderStatusBar() string {
-	api := "off"
-	if os.Getenv(explorerAPIKeyEnv) != "" {
-		api = "on"
+	hint := " [Tab] Focus  [↑↓] Move  [Esc] Back  [Ctrl+P] Commands  [?] Help  [^C] Quit"
+	if m.width < 76 {
+		hint = " [Tab] Focus  [^P] Commands  [?] Help  [^C] Quit"
 	}
-
-	var hint string
-	switch m.mode {
-	case modeConfirmCreate, modeConfirmDelete:
-		hint = "y: confirm  |  n/Esc: cancel"
-	case modeImport:
-		hint = "Enter: import  |  Esc: cancel"
-	case modeSwap:
-		hint = "Esc: back"
-	case modeWalletQR:
-		hint = "c: copy  |  Esc: close"
-	case modeSeed:
-		hint = "Esc: close"
-	default:
-		switch m.focus {
-		case focusLeft:
-			hint = fmt.Sprintf("Tab: focus  |  c/d/i  b:backup  y:copy  |  j/k  |  ^C  |  API:%s", api)
-		case focusRight:
-			hint = fmt.Sprintf("Tab: focus  |  s:swap  r:refresh  y:copy  |  j/k  |  ^C  |  API:%s", api)
-		}
-	}
-
-	style := theme.Dim()
-	if m.width > 0 {
-		style = style.Width(m.width)
-	}
-	return style.Render(" " + hint)
+	return theme.Dim().MaxWidth(m.width).Render(hint)
 }

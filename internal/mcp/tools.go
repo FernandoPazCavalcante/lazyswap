@@ -65,6 +65,9 @@ func (s *server) register(srv *sdk.Server) {
 	sdk.AddTool(srv, &sdk.Tool{Name: "get_settings",
 		Annotations: readOnly("Read settings"),
 		Description: "Read the persisted settings: chain, slippage, default wallet."}, s.getSettings)
+	if s.opts.ReadOnly {
+		return
+	}
 	sdk.AddTool(srv, &sdk.Tool{Name: "set_settings",
 		Annotations: &sdk.ToolAnnotations{Title: "Update settings", IdempotentHint: true},
 		Description: "Update persisted settings: default chain, slippage percent, default wallet."}, s.setSettings)

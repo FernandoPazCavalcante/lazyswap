@@ -2,11 +2,14 @@ package swapoverlay
 
 import (
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/FernandoPazCavalcante/lazyswap/internal/safety"
-	"github.com/FernandoPazCavalcante/lazyswap/internal/swap"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/tui/theme"
 )
 
@@ -15,16 +18,9 @@ func (m Model) View() string {
 	body := m.bodyForStep()
 	help := theme.Dim().Render(m.helpForStep())
 
-	box := theme.Border(true).
-		Padding(1, 2).
-		Render(lipgloss.JoinVertical(lipgloss.Left,
-			theme.Text().Bold(true).Render(m.titleForStep()),
-			"",
-			body,
-			"",
-			help,
-		))
-
+	w := min(80, max(40, m.width))
+	body = lipgloss.NewStyle().Width(w - 4).Render(body)
+	box := theme.Box(w, min(max(20, m.height), lipgloss.Height(body)+6), m.titleForStep(), "\n"+body+"\n\n"+help, true)
 	if m.width == 0 || m.height == 0 {
 		return box
 	}
@@ -34,13 +30,13 @@ func (m Model) View() string {
 func (m Model) titleForStep() string {
 	switch m.step {
 	case stepFrom:
-		return "Swap — choose source token"
+		return "Swap   /   1 of 3   Choose source"
 	case stepTo:
-		return fmt.Sprintf("Swap — choose destination (from %s)", m.selectedFrom.Symbol)
+		return fmt.Sprintf("Swap   /   1 of 3   Choose destination for %s", m.selectedFrom.Symbol)
 	case stepAmount:
-		return fmt.Sprintf("Swap %s → %s — USD amount", m.selectedFrom.Symbol, m.selectedTo.Symbol)
+		return fmt.Sprintf("Swap   /   2 of 3   %s → %s   Amount", m.selectedFrom.Symbol, m.selectedTo.Symbol)
 	case stepPreview:
-		return fmt.Sprintf("Swap %s → %s — preview", m.selectedFrom.Symbol, m.selectedTo.Symbol)
+		return fmt.Sprintf("Review swap   /   3 of 3   %s → %s", m.selectedFrom.Symbol, m.selectedTo.Symbol)
 	case stepExecuting:
 		return "Swap — executing"
 	case stepDone:
@@ -56,53 +52,95 @@ func (m Model) bodyForStep() string {
 	case stepTo:
 		return m.to.View()
 	case stepAmount:
-		return m.amount.View()
+		return m.amountBody()
 	case stepPreview:
 		return m.previewBody()
 	case stepExecuting:
-		return theme.Text().Render(m.execMsg)
+		return fmt.Sprintf("%s → %s    /    %s\n\n%s\n%s\n\nElapsed   %ds\nDo not submit again while this is pending.", m.selectedFrom.Symbol, m.selectedTo.Symbol, m.network, theme.Loading(m.execMsg), m.execHash, int(time.Since(m.started).Seconds()))
 	case stepDone:
 		return m.doneBody()
 	}
 	return ""
 }
 
+func (m Model) amountBody() string {
+	t := m.selectedFrom
+	unit := "[ USD ]    " + t.Symbol
+	if m.tokenInput {
+		unit = "USD    [ " + t.Symbol + " ]"
+	}
+	return fmt.Sprintf("Network     %s\nAvailable   %s %s   %s\n\nSpend in    %s\n\n> %s\n\n[Alt+1] 25%%    [Alt+2] 50%%    [Alt+3] 75%%    [Alt+4] MAX\nKeep native tokens for fees. MAX is for non-native tokens.\n%s", m.network, t.Balance, t.Symbol, t.USDValue, unit, m.amount.View(), theme.Error().Render(m.quoteErr))
+}
 func (m Model) previewBody() string {
 	if m.quoteErr != "" {
-		return theme.Error().Render("Quote failed: " + m.quoteErr)
-	}
-	if m.quote == nil {
-		return theme.Dim().Render("Loading quote…")
+		return theme.Error().Render("Could not get a price. No transaction was sent.\n" + m.quoteErr)
 	}
 	q := m.quote
-	lines := []string{
-		fmt.Sprintf("USD            %s", q.USDAmountFormatted),
-		fmt.Sprintf("From           %s %s   %s", q.FromTokenAmount, q.FromToken.Symbol, q.FromTokenPriceLine),
-		fmt.Sprintf("Estimated      %s %s", q.EstimatedOutput, q.ToToken.Symbol),
-		fmt.Sprintf("Min received   %s %s   (slippage %.2f%%)", q.MinOutput, q.ToToken.Symbol, q.Slippage),
+	if q == nil {
+		return theme.Loading("Fetching quote")
 	}
+	if m.expired() {
+		return theme.Error().Render("! Quote expired   00:00") + "\n\nPrevious estimate   " + q.EstimatedOutput + " " + q.ToToken.Symbol + "\nA new price is required. No transaction was sent."
+	}
+	if m.details && m.risk != nil {
+		return safety.FormatReport(*m.risk)
+	}
+	if !m.termsFit() {
+		return theme.Error().Render("Amounts too long for review. Edit the amount or choose another pair.")
+	}
+	w := min(72, max(32, m.width-8))
+	pay := fmt.Sprintf("%s %s   %s\nBalance   %s %s", q.FromTokenAmount, q.FromToken.Symbol, q.USDAmountFormatted, m.selectedFrom.Balance, q.FromToken.Symbol)
+	receive := fmt.Sprintf("%s %s\nMinimum   %s %s", q.EstimatedOutput, q.ToToken.Symbol, q.MinOutput, q.ToToken.Symbol)
+	parts := []string{m.address + "   /   " + m.network, theme.Box(w, 4, "You pay", pay, false),
+		theme.Box(w, 4, "You receive   /   estimate", theme.Text().Foreground(theme.Green).Render(receive), false)}
+	parts = append(parts, fmt.Sprintf("Rate    %s    /    Tolerance %g%%", m.rate(), q.Slippage))
 	if q.NeedsApproval {
-		lines = append(lines, theme.Dim().Render("Note: ERC-20 approval required — will be sent automatically."))
+		parts = append(parts, theme.Text().Foreground(theme.Amber).Render("! A separate approval for the input amount may be sent first."))
 	}
 	if line := m.riskLine(); line != "" {
-		lines = append(lines, "", line)
+		parts = append(parts, line)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+	sec := int(math.Ceil((time.Minute - time.Since(m.quotedAt)).Seconds()))
+	parts = append(parts, fmt.Sprintf("Expires in %02d:%02d   Fees apply. Sending cannot be undone.", sec/60, sec%60))
+	if m.quoteOnly {
+		return strings.Join(append(parts, "Quote only. Trading is disabled for this preview."), "\n")
+	}
+	if m.needsWarning() {
+		parts = append(parts, "! High or unknown risk. Press R to acknowledge.")
+	}
+	if !m.needsWarning() && !m.riskPending {
+		choice := "> Go back          [ Confirm swap ]"
+		if m.confirm {
+			choice = "  Go back        > [ Confirm swap ]"
+		}
+		parts = append(parts, theme.SelectedRow().Render(choice))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (m Model) rate() string {
+	q := m.quote
+	from, _ := strconv.ParseFloat(q.FromTokenAmount, 64)
+	to, _ := strconv.ParseFloat(q.EstimatedOutput, 64)
+	if from <= 0 || to <= 0 {
+		return "Unavailable"
+	}
+	return fmt.Sprintf("1 %s ≈ %.7g %s", q.FromToken.Symbol, to/from, q.ToToken.Symbol)
 }
 
 // riskLine renders the safety verdict for the preview: empty when no check
 // applies, dim while pending or unknown, error-styled on HIGH risk.
 func (m Model) riskLine() string {
 	if m.riskPending {
-		return theme.Dim().Render("safety: checking token risk…")
+		return theme.Loading("Checking token risk")
 	}
 	if m.risk == nil {
 		return ""
 	}
-	s := safety.FormatReport(*m.risk)
 	if m.risk.Unknown {
-		return theme.Dim().Render(s)
+		return theme.Dim().Render("Token risk unknown. The check could not be completed.")
 	}
+	s := fmt.Sprintf("Risk   %s (%d/100)   [v] Details", m.risk.Level, m.risk.Score)
 	if m.risk.Level == safety.LevelHigh {
 		return theme.Error().Render(s)
 	}
@@ -113,7 +151,15 @@ func (m Model) doneBody() string {
 	if m.execRes == nil {
 		return ""
 	}
-	return swap.FormatSwapResult(*m.execRes)
+	r := m.execRes
+	if !r.Success {
+		return theme.Error().Render("Swap not confirmed") + "\n\n" + r.Err + "\n" + m.execHash + "\n" + m.copyStatus
+	}
+	fee := "Gas used   " + r.GasUsed + " units"
+	if m.fee != "" {
+		fee = "Swap fee   " + m.fee
+	}
+	return fmt.Sprintf("✓ Transaction confirmed on %s\n\nPaid       %s\nMinimum    %s %s\n%s\nWallet     %s\n\nTransaction\n%s\n%s\nCheck refreshed balances for the actual amount received.", m.network, r.InputAmount, r.OutputAmount, r.ToToken, fee, m.address, r.TxHash, m.copyStatus)
 }
 
 func (m Model) helpForStep() string {
@@ -121,13 +167,36 @@ func (m Model) helpForStep() string {
 	case stepFrom, stepTo:
 		return "↑/↓ navigate  ·  enter: select  ·  esc: back"
 	case stepAmount:
-		return "enter: get quote  ·  esc: back"
+		return "[u] Unit  [x] Reverse  [Enter] Get quote  [Esc] Back"
 	case stepPreview:
-		return "y / enter: execute  ·  t: toggle route  ·  n / esc: back"
+		if m.expired() {
+			return "[r] Refresh quote   [Esc] Edit amount"
+		}
+		if m.details {
+			return "v Return to review   Esc Back"
+		}
+		if m.quoteErr != "" {
+			return "r Retry   Esc Edit amount"
+		}
+		if m.quoteOnly || !m.termsFit() || m.quote == nil || m.riskPending || m.needsWarning() {
+			return "Esc Back"
+		}
+		return "[← →] Choose   [Enter] Select   [v] Risk   [Esc] Back"
 	case stepExecuting:
 		return "waiting for receipt…"
 	case stepDone:
-		return "any key to close"
+		return "[c] Copy hash   [Enter] Return to portfolio"
 	}
 	return ""
+}
+
+// The review boxes reserve one line per amount. Never authorize a clipped trade.
+func (m Model) termsFit() bool {
+	q := m.quote
+	if q == nil {
+		return true
+	}
+	return lipgloss.Width(q.FromTokenAmount+" "+q.FromToken.Symbol+"   "+q.USDAmountFormatted) <= 68 &&
+		lipgloss.Width("Minimum   "+q.MinOutput+" "+q.ToToken.Symbol) <= 68 &&
+		lipgloss.Width(q.EstimatedOutput+" "+q.ToToken.Symbol) <= 68
 }

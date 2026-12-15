@@ -15,18 +15,16 @@ import (
 	alertspanel "github.com/FernandoPazCavalcante/lazyswap/internal/tui/panels/alerts"
 )
 
-// defaultThresholdPct is applied when adding a token from the Tokens tab.
-// Edit via the API (PATCH /watchlist/:id) until the panel grows an editor.
-const defaultThresholdPct = 5.0
-
 type monitorRegisteredMsg struct {
 	acc api.MonitorAccount
 	err error
 }
 
+type monitorTestMsg struct{ err error }
 type monitorListMsg struct {
-	items []api.WatchItem
-	err   error
+	linked bool
+	items  []api.WatchItem
+	err    error
 }
 
 type monitorRemovedMsg struct{ err error }
@@ -45,6 +43,16 @@ type monitorAddedMsg struct {
 // handled=false for any other message.
 func (m Model) handleAlertsMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case alertspanel.TestRequestMsg:
+		mon := m.monitor
+		return m, func() tea.Msg { return monitorTestMsg{mon.TestTelegram(context.Background())} }, true
+	case monitorTestMsg:
+		if msg.err != nil {
+			m.alerts.SetError(api.AlertError(msg.err))
+		} else {
+			m.alerts.SetNotice("Test accepted by Telegram. Check your chat.")
+		}
+		return m, nil, true
 	case alertspanel.RegisterRequestMsg:
 		return m, m.registerMonitorCmd(), true
 	case alertspanel.RemoveRequestMsg:
@@ -53,36 +61,47 @@ func (m Model) handleAlertsMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
 		return m, m.telegramLinkCmd(), true
 	case monitorRegisteredMsg:
 		next := m.onMonitorRegistered(msg)
-		return next, next.alertsRefreshCmd(), true
+		refresh := next.alertsRefreshCmd()
+		return next, refresh, true
+	default:
+		return m.monitorResult(msg)
+	}
+}
+
+func (m Model) monitorResult(msg tea.Msg) (Model, tea.Cmd, bool) {
+	switch msg := msg.(type) {
 	case monitorListMsg:
 		if msg.err != nil {
-			m.alerts.SetError(msg.err.Error())
+			m.alerts.SetError(api.AlertError(msg.err))
 		} else {
+			m.alerts.SetLinked(msg.linked)
 			m.alerts.SetItems(msg.items)
 		}
 		return m, nil, true
 	case monitorRemovedMsg:
 		if msg.err != nil {
-			m.alerts.SetError(msg.err.Error())
+			m.alerts.SetError(api.AlertError(msg.err))
 			return m, nil, true
 		}
-		return m, m.alertsRefreshCmd(), true
+		refresh := m.alertsRefreshCmd()
+		return m, refresh, true
 	case monitorTelegramMsg:
 		if msg.err != nil {
-			m.alerts.SetError(msg.err.Error())
+			m.alerts.SetError(api.AlertError(msg.err))
 		} else {
 			m.alerts.SetLink(msg.link)
 		}
 		return m, nil, true
 	case monitorAddedMsg:
 		if msg.err != nil {
-			m.errMsg = "alerts: " + msg.err.Error()
+			m.errMsg = "alerts: " + api.AlertError(msg.err)
 			return m, nil, true
 		}
 		m.errMsg = ""
-		m.notice = msg.symbol + " added to alerts (±5%)"
+		m.notice = msg.symbol + " added. Check delivery in Alerts (2)."
 		if m.activeTab == tabAlerts {
-			return m, m.alertsRefreshCmd(), true
+			refresh := m.alertsRefreshCmd()
+			return m, refresh, true
 		}
 		return m, nil, true
 	}
@@ -91,12 +110,13 @@ func (m Model) handleAlertsMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
 
 func (m Model) onMonitorRegistered(msg monitorRegisteredMsg) Model {
 	if msg.err != nil {
-		m.alerts.SetError(msg.err.Error())
+		m.alerts.SetError(api.AlertError(msg.err))
 		return m
 	}
 	m.alerts.SetRegistered(true)
 	if m.dao != nil {
 		if err := m.dao.SetConfig(cfgMonitorAPIKey, msg.acc.APIKey); err != nil {
+			m.errMsg = "Could not save alert account. Check your data folder."
 			applog.Error("persist monitor key", err)
 		}
 		if err := m.dao.SetConfig(cfgMonitorUserID, msg.acc.ID); err != nil {
@@ -119,7 +139,11 @@ func (m *Model) alertsRefreshCmd() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		items, err := mon.Watchlist(ctx)
-		return monitorListMsg{items: items, err: err}
+		if err != nil {
+			return monitorListMsg{err: err}
+		}
+		linked, err := mon.TelegramLinked(ctx)
+		return monitorListMsg{items: items, linked: linked, err: err}
 	}
 }
 
@@ -156,7 +180,7 @@ func (m *Model) telegramLinkCmd() tea.Cmd {
 // the watchlist with the default threshold.
 func (m Model) addSelectedTokenToAlerts() (Model, tea.Cmd) {
 	if !m.monitor.HasKey() {
-		m.errMsg = "alerts: not registered — open the Alerts tab (3) and press R"
+		m.errMsg = "alerts: not registered — open Alerts (2) and press R"
 		return m, nil
 	}
 	sel := m.tokens.Selected()
@@ -167,18 +191,5 @@ func (m Model) addSelectedTokenToAlerts() (Model, tea.Cmd) {
 		m.errMsg = "alerts: native gas token can't be watched — pick an ERC-20"
 		return m, nil
 	}
-	m.errMsg = ""
-	mon := m.monitor
-	req := api.AddWatchRequest{
-		ChainKey:         m.chainKey,
-		TokenAddress:     sel.Address,
-		TokenSymbol:      sel.Symbol,
-		ThresholdPercent: defaultThresholdPct,
-	}
-	return m, func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		_, err := mon.AddWatch(ctx, req)
-		return monitorAddedMsg{symbol: req.TokenSymbol, err: err}
-	}
+	return m.newAlert(sel), nil
 }

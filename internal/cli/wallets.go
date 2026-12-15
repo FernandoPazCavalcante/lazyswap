@@ -22,15 +22,16 @@ const keystorePassphraseEnv = "LAZYSWAP_KEYSTORE_PASSPHRASE"
 var stdoutIsTerminal = func() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
 
 // runWallets dispatches `wallets`, `wallets reveal` and `wallets export`.
-func runWallets(args []string) int {
+func runWallets(args []string) int { return (inputPolicy{}).wallets(args) }
+func (p inputPolicy) wallets(args []string) int {
 	if len(args) == 0 || args[0] == "list" {
 		return listWallets()
 	}
 	switch args[0] {
 	case "reveal":
-		return revealWallet(args[1:])
+		return p.revealWallet(args[1:])
 	case "export":
-		return exportWallet(args[1:])
+		return p.exportWallet(args[1:])
 	default:
 		return die("unknown wallets subcommand %q (list | reveal | export)", args[0])
 	}
@@ -90,13 +91,13 @@ func parseWalletsArgs(name string, args []string) (walletsArgs, error) {
 // unlockedWallet opens the store, verifies the password and resolves the
 // target wallet (explicit > configured default > only wallet). The returned
 // close func releases the database.
-func unlockedWallet(explicit string) (*wallet.Service, wallet.Wallet, func(), error) {
+func (p inputPolicy) unlockedWallet(explicit string) (*wallet.Service, wallet.Wallet, func(), error) {
 	dao, err := wallet.Open()
 	if err != nil {
 		return nil, wallet.Wallet{}, nil, fmt.Errorf("open database: %w", err)
 	}
 	closeFn := func() { _ = dao.Close() }
-	svc, w, err := pickUnlocked(dao, explicit)
+	svc, w, err := p.pickUnlocked(dao, explicit)
 	if err != nil {
 		closeFn()
 		return nil, wallet.Wallet{}, nil, err
@@ -104,9 +105,9 @@ func unlockedWallet(explicit string) (*wallet.Service, wallet.Wallet, func(), er
 	return svc, w, closeFn, nil
 }
 
-func pickUnlocked(dao *wallet.DAO, explicit string) (*wallet.Service, wallet.Wallet, error) {
+func (p inputPolicy) pickUnlocked(dao *wallet.DAO, explicit string) (*wallet.Service, wallet.Wallet, error) {
 	st, _ := settings.Load(dao)
-	pw, err := readPassword()
+	pw, err := p.readPassword()
 	if err != nil {
 		return nil, wallet.Wallet{}, err
 	}
@@ -124,7 +125,7 @@ func pickUnlocked(dao *wallet.DAO, explicit string) (*wallet.Service, wallet.Wal
 }
 
 // revealWallet implements: lazyswap wallets reveal [--address X] [--allow-pipe]
-func revealWallet(args []string) int {
+func (p inputPolicy) revealWallet(args []string) int {
 	a, err := parseWalletsArgs("wallets reveal", args)
 	if err != nil {
 		return die("%v", err)
@@ -132,7 +133,7 @@ func revealWallet(args []string) int {
 	if !a.allowPipe && !stdoutIsTerminal() {
 		return die("refusing to print a recovery phrase to a pipe or file (pass --allow-pipe if you mean it)")
 	}
-	svc, w, closeFn, err := unlockedWallet(a.address)
+	svc, w, closeFn, err := p.unlockedWallet(a.address)
 	if err != nil {
 		return die("%v", err)
 	}
@@ -149,7 +150,7 @@ func revealWallet(args []string) int {
 }
 
 // exportWallet implements: lazyswap wallets export --keystore <path> [--address X]
-func exportWallet(args []string) int {
+func (p inputPolicy) exportWallet(args []string) int {
 	a, err := parseWalletsArgs("wallets export", args)
 	if err != nil {
 		return die("%v", err)
@@ -157,16 +158,19 @@ func exportWallet(args []string) int {
 	if a.keystore == "" {
 		return die("usage: lazyswap wallets export --keystore <path> [--address <address>]")
 	}
-	svc, w, closeFn, err := unlockedWallet(a.address)
+	svc, w, closeFn, err := p.unlockedWallet(a.address)
 	if err != nil {
 		return die("%v", err)
 	}
 	defer closeFn()
-	pass, err := readKeystorePassphrase()
+	pass, err := p.readKeystorePassphrase()
 	if err != nil {
 		return die("%v", err)
 	}
 	if err := svc.ExportKeystore(w.Address, pass, a.keystore); err != nil {
+		if interactive() && errors.Is(err, os.ErrNotExist) {
+			return die("Folder not found. Choose an existing folder or open Backup & export in the app.")
+		}
 		return die("%v", err)
 	}
 	fmt.Printf("✓ wrote keystore for %s to %s (mode 0600)\n", w.Address, a.keystore)
@@ -176,12 +180,12 @@ func exportWallet(args []string) int {
 // readKeystorePassphrase returns $LAZYSWAP_KEYSTORE_PASSPHRASE if set,
 // otherwise prompts twice without echo. It is deliberately a separate secret
 // from the lazyswap password: the file is meant to leave this machine.
-func readKeystorePassphrase() (string, error) {
+func (p inputPolicy) readKeystorePassphrase() (string, error) {
 	if p := os.Getenv(keystorePassphraseEnv); p != "" {
 		return p, nil
 	}
 	fd := int(os.Stdin.Fd())
-	if !term.IsTerminal(fd) {
+	if !p.canAsk() {
 		return "", fmt.Errorf("no keystore passphrase: set %s or run in a terminal", keystorePassphraseEnv)
 	}
 	first, err := promptHidden(fd, "Keystore passphrase: ")

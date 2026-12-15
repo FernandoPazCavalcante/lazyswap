@@ -4,6 +4,7 @@ package mainscreen
 
 import (
 	"fmt"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -35,6 +36,18 @@ const (
 	modeSwap
 	modeWalletQR
 	modeSeed
+	modeSetup
+	modeHelp
+	modeBackup
+	modeExport
+	modeReset
+	modeAlertForm
+	modePalette
+	modeHistory
+	modeMarket
+	modePrompts
+	modeProfiles
+	modeSessions
 )
 
 type focused int
@@ -53,6 +66,7 @@ const (
 	tabAlerts   tab = 2
 	tabSettings tab = 3
 	tabSwapBTC  tab = 4
+	tabAI       tab = 5
 )
 
 // app_config keys for the price-monitor account. The API key is stored
@@ -64,6 +78,7 @@ const (
 
 // Model owns the main-screen state machine.
 type Model struct {
+	desk
 	dao          *walletpkg.DAO
 	svc          *walletpkg.Service
 	balSvc       *balance.Service
@@ -100,11 +115,19 @@ type Model struct {
 	current *walletpkg.Wallet
 
 	// defaultWallet is the persisted preferred wallet address (settings); the
-	// wallet list selects it on load and updates it when the user switches.
+	// wallet list selects it on load without changing the saved preference.
 	defaultWallet string
 
 	// Cache balances per wallet address so flipping wallets doesn't re-fetch.
-	balanceCache map[string][]balance.TokenBalance
+	balanceCache                              map[string][]balance.TokenBalance
+	balanceAt                                 map[string]time.Time
+	balanceErr                                map[string]bool
+	balanceRequest                            uint64
+	swapRequest                               uint64
+	setupDone, confirmQuit, switching, saving bool
+	choice, aiChoice                          int
+	export                                    exportForm
+	alert                                     alertForm
 
 	width, height int
 }
@@ -154,81 +177,52 @@ func New(svc *walletpkg.Service, balSvc *balance.Service, flowSvc *swap.Flow, da
 		chainKey:      chainKey,
 		slippage:      st.Slippage,
 		defaultWallet: st.DefaultWallet,
-		balanceCache:  make(map[string][]balance.TokenBalance),
+		balanceAt:     map[string]time.Time{}, balanceErr: map[string]bool{}, balanceCache: make(map[string][]balance.TokenBalance),
 	}
 }
 
 // ─── settings persistence ────────────────────────────────────────────────────
-// Write changes through to the shared settings store so the CLI reads the same
-// values. Best-effort: a failure is logged, never surfaced to the user. A nil
-// dao (tests) skips persistence.
+// Keep CLI and TUI preferences in sync. Report failures before the next action.
 
-func (m Model) persistSlippage(v float64) {
+func (m *Model) persistSlippage(v float64) {
 	if m.dao == nil {
 		return
 	}
 	if err := settings.SetSlippage(m.dao, v); err != nil {
+		m.errMsg = "Price tolerance changed only for this session. Check your data folder."
 		applog.Error("persist slippage", err)
 	}
 }
 
-func (m Model) persistChain(key string) {
+func (m *Model) persistChain(key string) {
 	if m.dao == nil {
 		return
 	}
 	if err := settings.SetChain(m.dao, key); err != nil {
+		m.errMsg = "Network changed only for this session. Check your data folder."
 		applog.Error("persist chain", err)
 	}
 }
 
-func (m Model) persistDefaultWallet(addr string) {
-	if m.dao == nil {
-		return
-	}
-	if err := settings.SetDefaultWallet(m.dao, addr); err != nil {
-		applog.Error("persist default wallet", err)
-	}
-}
-
 // Init kicks off the initial wallet load.
-func (m Model) Init() tea.Cmd { return refreshWalletsCmd(m.svc) }
+func (m Model) Init() tea.Cmd { return tea.Batch(refreshWalletsCmd(m.svc), tick(), readSessions) }
 
-// footerRows is the number of rows reserved below the panels: one for the
-// optional error line + one for the status bar. Kept constant so panel sizes
-// don't shift when an error appears.
-const footerRows = 2
-
-// tabHeaderRows is the single row reserved at the top of the right column for
-// the tab bar (mirrors right-panel.ts tabHeader).
-const tabHeaderRows = 1
-
-// SetSize lays out the inner components against the outer terminal size.
 func (m *Model) SetSize(w, h int) {
 	m.width, m.height = w, h
-	leftW := w / 3
-	if leftW < 24 {
-		leftW = 24
+	left, right := w, w
+	if w >= 80 {
+		left = w / 3
+		right = w - left
 	}
-	rightW := w - leftW
-	if rightW < 1 {
-		rightW = 1
-	}
-	bodyH := h - footerRows
-	if bodyH < 1 {
-		bodyH = 1
-	}
-	rightH := bodyH - tabHeaderRows
-	if rightH < 1 {
-		rightH = 1
-	}
-	m.panel.SetSize(leftW, bodyH)
-	m.tokens.SetSize(rightW, rightH)
-	m.alerts.SetSize(rightW, rightH)
-	m.settings.SetSize(rightW, rightH)
-	m.swapbtc.SetSize(rightW, rightH)
+	rows := max(3, h-4-m.cardHeight()-m.logHeight())
+	m.panel.SetSize(left, rows)
+	m.tokens.SetSize(right, rows)
+	m.alerts.SetSize(m.pageWidth(), max(3, h-4))
+	m.settings.SetSize(m.pageWidth(), max(3, h-4))
+	m.swapbtc.SetSize(m.pageWidth(), max(3, h-4))
 	m.imp.SetSize(w, h)
 	if m.mode == modeSwap {
-		m.swap.SetSize(w, h)
+		m.swap.SetSize(w, h-3)
 	}
 	m.seed.SetSize(w, h)
 	m.applyFocusStyles()
@@ -245,7 +239,7 @@ func (m *Model) applyFocusStyles() {
 
 func (m Model) chainName() string {
 	if m.balSvc == nil {
-		return chain.Get(chain.DefaultKey).Name
+		return chain.Get(m.chainKey).Name
 	}
 	return m.balSvc.Chain().Name
 }

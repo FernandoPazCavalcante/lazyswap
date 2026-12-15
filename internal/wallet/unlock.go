@@ -51,3 +51,24 @@ func Unlock(dao *DAO, password string) (*crypto.Service, error) {
 	}
 	return svc, nil
 }
+
+// Initialize sets both encryption values together without overwriting an existing store.
+func Initialize(dao *DAO, password string) (*crypto.Service, error) {
+	key, salt, err := crypto.DeriveKey(password, nil)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := crypto.New(key)
+	if err != nil {
+		return nil, err
+	}
+	sentinel, err := svc.Encrypt(crypto.SentinelPlain)
+	if err != nil {
+		return nil, err
+	}
+	_, err = dao.db.Exec("INSERT INTO app_config(key,value) VALUES (?,?), (?,?)", keyEncryptionSalt, hex.EncodeToString(salt), keyPasswordSentinel, sentinel)
+	if err != nil {
+		return nil, err
+	}
+	return svc, nil
+}

@@ -87,6 +87,9 @@ func setSlippage(dao *wallet.DAO, args []string) int {
 	}
 	v, err := strconv.ParseFloat(args[1], 64)
 	if err != nil {
+		if interactive() {
+			return die("Enter a percentage from 0 to 100, for example 0.5.")
+		}
 		return die("slippage must be a number: %v", err)
 	}
 	if err := settings.SetSlippage(dao, v); err != nil {

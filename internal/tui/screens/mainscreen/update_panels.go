@@ -96,10 +96,12 @@ func (m Model) onNetworkChange(msg settingspanel.NetworkChangeMsg) (Model, tea.C
 		m.persistChain(msg.ChainKey)
 		return m, nil
 	}
+	m.switching = true
 	return m, switchChainCmd(msg.ChainKey)
 }
 
 func (m Model) onChainSwitched(msg chainSwitchedMsg) (Model, tea.Cmd) {
+	m.switching = false
 	if msg.err != nil {
 		m.errMsg = "network switch: " + msg.err.Error()
 		return m, nil
@@ -117,8 +119,11 @@ func (m Model) onChainSwitched(msg chainSwitchedMsg) (Model, tea.Cmd) {
 	m.settings.SetNetwork(msg.chainKey, c.Name)
 	m.swapbtc.Reset()
 	m.swapbtc.SetNetwork(c.Name)
+	m.errMsg = ""
 	m.persistChain(msg.chainKey)
 	m.balanceCache = make(map[string][]balance.TokenBalance)
-	m.errMsg = ""
-	return m, m.balancesCmdForCurrent()
+	clear(m.balanceErr)
+	clear(m.balanceAt)
+	refresh := m.balancesCmdForCurrent()
+	return m, refresh
 }

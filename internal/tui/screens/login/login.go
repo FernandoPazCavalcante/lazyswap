@@ -9,7 +9,6 @@
 package login
 
 import (
-	"encoding/hex"
 	"errors"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -127,55 +126,32 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 // View renders the centered login layout.
 func (m Model) View() string {
-	disclaimer := renderBetaDisclaimer()
-
-	box := theme.Border(true).
-		Width(36).
-		Padding(0, 1).
-		Render(m.input.View())
-
-	rows := []string{
-		theme.RenderLogo(),
-		"",
-		disclaimer,
-		"",
-		box,
-		theme.Dim().Render(m.hint),
+	title, lead := "Unlock wallet", "Welcome back."
+	if m.isFirstAccess {
+		title, lead = "01 / 03   Create a local password", "On-chain trading. Powered by you."
 	}
+	if m.awaitingConfirm {
+		title, lead = "02 / 03   Repeat your password", "Enter the same password to continue."
+	}
+	logo := theme.RenderLogo()
+	if m.height < 22 || m.width < 62 {
+		logo = theme.Brand()
+	}
+	feedback := theme.Dim().Render(m.hint)
 	if m.errMsg != "" {
-		rows = append(rows, theme.Error().Render(m.errMsg))
+		feedback = theme.Error().Render("! " + m.errMsg)
 	}
 	if m.busy {
-		rows = append(rows, theme.Dim().Render("Deriving key..."))
+		feedback = theme.Loading("Unlocking your wallet")
 	}
-	rows = append(rows, "", theme.Dim().Render("enter: submit  ·  ctrl+c: quit"))
-
-	content := lipgloss.JoinVertical(lipgloss.Center, rows...)
-	if m.width == 0 || m.height == 0 {
-		return content
+	body := lead + "\n\n> " + m.input.View() + "\n" + feedback
+	if m.height >= 20 {
+		body += "\n\n" + theme.Dim().Render("Your password protects this device.\nBack up recovery words separately.")
 	}
+	w := min(60, max(32, m.width-2))
+	box := theme.Box(w, lipgloss.Height(lipgloss.NewStyle().Width(w-4).Render(body))+4, title, "\n"+body, true)
+	content := lipgloss.JoinVertical(lipgloss.Center, logo, "", box, "", theme.Text().Foreground(theme.Amber).Render("! BETA   Test wallets only. No real funds."), theme.Dim().Render("[Enter] Continue     [Ctrl+C] Quit"))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
-}
-
-// renderBetaDisclaimer reproduces the OpenTUI beta box from
-// src/tui/screens/login-screen.ts: rounded red border, dim-yellow background,
-// width 58, centered four-line message.
-func renderBetaDisclaimer() string {
-	heading := theme.Error().Bold(true).Render("WARNING — BETA SOFTWARE")
-	line1 := theme.Dim().Render("This software is in beta and may contain bugs.")
-	line2 := theme.Error().Render("Do NOT use wallets holding real funds.")
-	line3 := theme.Dim().Render("Use only for testing with small amounts.")
-
-	body := lipgloss.JoinVertical(lipgloss.Center, heading, "", line1, line2, line3)
-
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(theme.Red).
-		// Background(theme.NearBlackYellowSel).
-		Padding(1, 2).
-		Width(58).
-		Align(lipgloss.Center).
-		Render(body)
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -189,7 +165,7 @@ func (m *Model) resetConfirm() {
 
 func (m Model) defaultHint() string {
 	if m.isFirstAccess {
-		return "Create a password  (8+ chars, A-Z a-z 0-9)"
+		return "Create a local password (8+ chars, A-Z a-z 0-9)"
 	}
 	return "Enter password"
 }
@@ -227,22 +203,8 @@ func (m Model) submit() (Model, tea.Cmd) {
 
 func deriveAndInitCmd(dao *wallet.DAO, pw string) tea.Cmd {
 	return func() tea.Msg {
-		key, salt, err := crypto.DeriveKey(pw, nil)
+		svc, err := wallet.Initialize(dao, pw)
 		if err != nil {
-			return loginErrMsg{err}
-		}
-		svc, err := crypto.New(key)
-		if err != nil {
-			return loginErrMsg{err}
-		}
-		env, err := svc.Encrypt(crypto.SentinelPlain)
-		if err != nil {
-			return loginErrMsg{err}
-		}
-		if err := dao.SetSalt(hex.EncodeToString(salt)); err != nil {
-			return loginErrMsg{err}
-		}
-		if err := dao.SetSentinel(env); err != nil {
 			return loginErrMsg{err}
 		}
 		return loginInternalSuccessMsg{svc}

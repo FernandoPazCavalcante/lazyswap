@@ -36,6 +36,8 @@ type ExecutionResult struct {
 // Executor signs and broadcasts swap + approval txs against a Uniswap V2-like
 // router. Mirrors swap-executor.service.ts.
 type Executor struct {
+	reviewed   bool
+	report     func(Progress)
 	chain      chain.Config
 	client     *ethclient.Client
 	privateKey *ecdsa.PrivateKey
@@ -104,7 +106,7 @@ func (e *Executor) ApproveToken(ctx context.Context, tokenAddr, amount string) (
 	if err != nil {
 		return "", fmt.Errorf("approve: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Approval")
 	if err != nil {
 		return "", fmt.Errorf("approve wait: %w", err)
 	}
@@ -158,7 +160,7 @@ func (e *Executor) ExecuteSwap(
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swap: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Swap")
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swap wait: %w", err)
 	}
@@ -216,7 +218,7 @@ func (e *Executor) ExecuteBuyWithNative(
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactETHForTokens: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Swap")
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactETHForTokens wait: %w", err)
 	}
@@ -274,7 +276,7 @@ func (e *Executor) ExecuteSellForNative(
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactTokensForETH: %w", err)
 	}
-	receipt, err := bind.WaitMined(ctx, e.client, tx)
+	receipt, err := e.wait(ctx, tx, "Swap")
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("swapExactTokensForETH wait: %w", err)
 	}
@@ -296,6 +298,10 @@ func (e *Executor) ExecuteFullSwap(
 	fromToken, toToken, inputAmount, minOutputAmount string,
 	slippageTolerance float64,
 ) (ExecutionResult, error) {
+	return e.executeFullSwap(ctx, fromToken, toToken, inputAmount, minOutputAmount, slippageTolerance, true)
+}
+
+func (e *Executor) executeFullSwap(ctx context.Context, fromToken, toToken, inputAmount, minOutputAmount string, slippageTolerance float64, allowApproval bool) (ExecutionResult, error) {
 	if strings.TrimSpace(fromToken) == "" {
 		return ExecutionResult{}, errors.New("invalid fromToken address")
 	}
@@ -322,6 +328,9 @@ func (e *Executor) ExecuteFullSwap(
 	cur, _ := strconv.ParseFloat(current, 64)
 	want, _ := strconv.ParseFloat(inputAmount, 64)
 	if cur < want {
+		if !allowApproval {
+			return ExecutionResult{}, errors.New("approval requirements changed. Review a new quote")
+		}
 		if _, err := e.ApproveToken(ctx, fromToken, inputAmount); err != nil {
 			return ExecutionResult{}, fmt.Errorf("approve: %w", err)
 		}

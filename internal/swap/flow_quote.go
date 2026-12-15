@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/FernandoPazCavalcante/lazyswap/internal/balance"
 	"github.com/FernandoPazCavalcante/lazyswap/internal/dex"
 )
 
@@ -27,7 +28,28 @@ func (f *Flow) Quote(
 		return FlowQuote{}, err
 	}
 
-	fromTokenAmount := conv.TokenAmount
+	q, err := f.quoteUnits(ctx, fromToken, toToken, conv.TokenAmount, slippage, walletAddress)
+	if err != nil {
+		return FlowQuote{}, err
+	}
+	q.USDAmount = usdAmount
+	q.USDAmountFormatted = FormatUSD(usd)
+	q.FromTokenPriceLine = fmt.Sprintf("@ %s/%s", FormatUSD(conv.PricePerToken), fromToken.Symbol)
+	return q, nil
+}
+
+// QuoteToken keeps the submitted source amount exact across preview and recheck.
+func (f *Flow) QuoteToken(ctx context.Context, from, to TokenInfo, amount string, slippage float64, wallet string) (FlowQuote, error) {
+	n, err := balance.ParseUnits(amount, from.Decimals)
+	if err != nil || n.Sign() <= 0 || n.BitLen() > 256 {
+		return FlowQuote{}, errors.New("invalid token amount")
+	}
+	q, err := f.quoteUnits(ctx, from, to, balance.FormatUnits(n, from.Decimals), slippage, wallet)
+	q.TokenInput = true
+	return q, err
+}
+
+func (f *Flow) quoteUnits(ctx context.Context, fromToken, toToken TokenInfo, fromTokenAmount string, slippage float64, walletAddress string) (FlowQuote, error) {
 
 	fromAddr := f.ResolveAddress(fromToken.Address)
 	toAddr := f.ResolveAddress(toToken.Address)
@@ -46,19 +68,16 @@ func (f *Flow) Quote(
 
 	needsApproval := false
 	if fromToken.Address != NativeSentinel {
-		needsApproval = f.checkNeedsApproval(ctx, fromAddr, walletAddress, fromToken.Decimals, conv.TokenAmount)
+		needsApproval = f.checkNeedsApproval(ctx, fromAddr, walletAddress, fromToken.Decimals, fromTokenAmount)
 	}
 
 	return FlowQuote{
-		FromToken:          fromToken,
-		ToToken:            toToken,
-		USDAmount:          usdAmount,
-		USDAmountFormatted: FormatUSD(usd),
-		FromTokenAmount:    conv.TokenAmount,
-		FromTokenPriceLine: fmt.Sprintf("@ %s/%s", FormatUSD(conv.PricePerToken), fromToken.Symbol),
-		EstimatedOutput:    dexQuote.EstimatedOutput,
-		MinOutput:          minOutput,
-		Slippage:           slippage,
-		NeedsApproval:      needsApproval,
+		FromToken:       fromToken,
+		ToToken:         toToken,
+		FromTokenAmount: fromTokenAmount,
+		EstimatedOutput: dexQuote.EstimatedOutput,
+		MinOutput:       minOutput,
+		Slippage:        slippage,
+		NeedsApproval:   needsApproval,
 	}, nil
 }

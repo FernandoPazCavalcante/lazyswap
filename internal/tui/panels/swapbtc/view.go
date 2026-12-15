@@ -16,23 +16,13 @@ func (m Model) View() string {
 	body := m.bodyForState()
 	help := theme.Dim().Render(m.helpForState())
 	titled := lipgloss.JoinVertical(lipgloss.Left,
-		theme.Text().Bold(true).Padding(0, 1).Render("Swap BTC"),
+		theme.Text().Bold(true).Padding(0, 1).Render("Bitcoin quotes only - cannot send BTC"),
 		"",
 		body,
 		"",
 		help,
 	)
-	w, h := m.width-2, m.height-2
-	if w < 1 {
-		w = 1
-	}
-	if h < 1 {
-		h = 1
-	}
-	box := theme.Border(m.focused).Width(w).Height(h).Render(titled)
-	// Hard-cap to the allotted footprint so a tall form can never overflow and
-	// push the tab header / wallet panel off-screen.
-	return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(box)
+	return theme.Box(m.width, m.height, "Bitcoin  /  Estimates only", "\n"+titled, m.focused)
 }
 
 func (m Model) bodyForState() string {
@@ -59,16 +49,19 @@ func (m Model) bodyForState() string {
 }
 
 func (m Model) formBody() string {
+	if len(m.tokens.Items()) == 0 {
+		return "  No source balances available.\n\n  [1] Check your wallet and refresh balances with r."
+	}
 	amountLabel := "  Amount (USD $):"
 	if m.field == fieldAmount {
 		amountLabel = theme.Text().Bold(true).Render("> Amount (USD $):")
 	}
-	rows := []string{m.tokens.View(), "", amountLabel, "  " + m.amount.View()}
+	rows := []string{m.tokens.View(), "", amountLabel, "  " + m.amount.View(), "  A Bitcoin recipient is optional for the first estimate."}
 	return m.formWithError(rows)
 }
 
 func (m Model) addressBody(at time.Time) string {
-	rows := []string{theme.Text().Bold(true).Render("> Destination BTC address:"), "  " + m.addr.View()}
+	rows := []string{theme.Text().Bold(true).Render("> Destination BTC address:"), "  " + m.addr.View(), "  The provider receives this address. Use Bitcoin mainnet."}
 	if route := m.selectedQuote(); route.Provider != "" {
 		rows = append(rows, "", quoteRow(route, false, false, at))
 	}
@@ -90,6 +83,9 @@ func (m Model) helpForState() string {
 	case stateForm:
 		switch m.field {
 		case fieldToken:
+			if len(m.tokens.Items()) == 0 {
+				return "[Esc] Back to wallets"
+			}
 			return "↑/↓ select token  ·  enter: next  ·  esc: back"
 		default:
 			return "Enter get quotes · Esc back"

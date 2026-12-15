@@ -197,6 +197,10 @@ func TestBKeyOpensRevealForCurrentWallet(t *testing.T) {
 	}
 	m.current = w
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}})
+	if m.mode != modeBackup {
+		t.Fatal("missing backup choices")
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if m.mode != modeSeed || m.seed.Step() != "password" {
 		t.Fatalf("mode = %v step = %q, want reveal overlay asking for the password", m.mode, m.seed.Step())
 	}

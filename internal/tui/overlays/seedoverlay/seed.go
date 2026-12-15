@@ -178,6 +178,7 @@ func (m Model) onEnter() (Model, tea.Cmd) {
 			return m, closeCmd
 		}
 		m.step = stepQuiz
+		m.input.EchoMode = textinput.EchoPassword
 		m.input.Placeholder = "word"
 		return m, nil
 	default:
@@ -228,10 +229,8 @@ func (m Model) View() string {
 	if m.backup {
 		title = "Back up your new wallet"
 	}
-	rows := []string{theme.Text().Bold(true).Render(title), ""}
-	rows = append(rows, m.body()...)
-	box := theme.Border(true).Width(70).Padding(1, 2).Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
-
+	body := strings.Join(m.body(), "\n")
+	box := theme.Box(76, lipgloss.Height(lipgloss.NewStyle().Width(72).Render(body))+4, title, "\n"+body, true)
 	out := []string{box}
 	if m.errMsg != "" {
 		out = append(out, theme.Error().Render(m.errMsg))
@@ -249,7 +248,7 @@ func (m Model) body() []string {
 	case stepPassword:
 		msg := "Enter your lazyswap password to show the phrase for " + m.address + "."
 		if m.busy {
-			msg = "Checking password…"
+			msg = theme.Loading("Checking password")
 		}
 		return []string{theme.Dim().Render(msg), "", m.input.View()}
 	case stepShow:
@@ -264,11 +263,11 @@ func (m Model) body() []string {
 			break // every pick answered — fall through to the stepDone body
 		}
 		prompt := fmt.Sprintf("Type word #%d to confirm you wrote the phrase down.", m.picks[m.asked]+1)
-		return []string{theme.Dim().Render(prompt), "", m.input.View()}
+		return []string{fmt.Sprintf("Confirmation %d of 2", m.asked+1), theme.Dim().Render(prompt), "", m.input.View(), "", "Hidden input. Your wallet has not been saved yet."}
 	}
 	return []string{
 		theme.Text().Render("Phrase confirmed."),
-		theme.Dim().Render("Creating the wallet…"),
+		theme.Loading("Creating the wallet"),
 	}
 }
 

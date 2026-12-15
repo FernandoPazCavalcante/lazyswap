@@ -195,13 +195,17 @@ func (d *DAO) setConfig(key, value string) error {
 // GetConfig / SetConfig expose the app_config key/value store to other packages
 // (e.g. the settings store). Thin exported wrappers over getConfig/setConfig.
 func (d *DAO) GetConfig(key string) (string, bool, error) { return d.getConfig(key) }
-func (d *DAO) SetConfig(key, value string) error          { return d.setConfig(key, value) }
+
+func (d *DAO) SetConfig(key, value string) error { return d.setConfig(key, value) }
 
 // GetSalt returns the hex-encoded PBKDF2 salt, or ("", false) if not initialised.
-func (d *DAO) GetSalt() (string, bool, error)     { return d.getConfig(keyEncryptionSalt) }
-func (d *DAO) SetSalt(saltHex string) error       { return d.setConfig(keyEncryptionSalt, saltHex) }
+func (d *DAO) GetSalt() (string, bool, error) { return d.getConfig(keyEncryptionSalt) }
+
+func (d *DAO) SetSalt(saltHex string) error { return d.setConfig(keyEncryptionSalt, saltHex) }
+
 func (d *DAO) GetSentinel() (string, bool, error) { return d.getConfig(keyPasswordSentinel) }
-func (d *DAO) SetSentinel(envelope string) error  { return d.setConfig(keyPasswordSentinel, envelope) }
+
+func (d *DAO) SetSentinel(envelope string) error { return d.setConfig(keyPasswordSentinel, envelope) }
 
 // IsEncryptionInitialised is true once both salt and sentinel are persisted.
 func (d *DAO) IsEncryptionInitialised() (bool, error) {
@@ -221,4 +225,10 @@ func nullString(s string) any {
 		return nil
 	}
 	return s
+}
+
+// ResetPreferences leaves wallets, encryption and monitor credentials untouched.
+func (d *DAO) ResetPreferences() error {
+	_, err := d.db.Exec("DELETE FROM app_config WHERE key IN ('setting_chain','setting_slippage','setting_default_wallet')")
+	return err
 }

@@ -120,3 +120,31 @@ func writeNew(path string, data []byte) error {
 	}
 	return f.Close()
 }
+
+// CreateWithBackup persists a new wallet only after its encrypted private key
+// has been written to a new file. Never return the phrase to an automation.
+func (s *Service) CreateWithBackup(passphrase, path string) (string, error) {
+	if len(passphrase) < MinKeystorePassphrase {
+		return "", errors.New("backup password too short")
+	}
+	phrase, err := GenerateMnemonic()
+	if err != nil {
+		return "", err
+	}
+	key, _, err := deriveEthereumWallet(phrase)
+	if err != nil {
+		return "", err
+	}
+	data, err := encryptKeystore(key, passphrase)
+	if err != nil {
+		return "", err
+	}
+	if err = writeNew(path, data); err != nil {
+		return "", err
+	}
+	w, err := s.Import(phrase)
+	if err != nil {
+		return "", errors.New("backup written, but local wallet was not saved. Keep the file and check the data folder")
+	}
+	return w.Address, nil
+}

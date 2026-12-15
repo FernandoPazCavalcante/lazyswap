@@ -38,6 +38,9 @@ func runUpdate(args []string) int {
 	u := newUpdater()
 	rel, err := resolveRelease(ctx, u, *pin)
 	if err != nil {
+		if interactive() {
+			return die("Cannot check releases. Verify your connection and version, then try again.")
+		}
 		return die("%v", err)
 	}
 

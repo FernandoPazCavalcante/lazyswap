@@ -84,15 +84,7 @@ func (s *Service) FetchAll(ctx context.Context, walletAddr, explorerAPIKey strin
 	// 1. Native balance.
 	native, err := s.fetchNative(ctx, addr)
 	if err != nil {
-		// Soft-fail: return zero balance so the UI doesn't crash.
-		native = TokenBalance{
-			Symbol:     s.chain.NativeSymbol,
-			Name:       s.chain.NativeSymbol,
-			Address:    NativeAddress,
-			Decimals:   s.chain.NativeDecimals,
-			Balance:    "0.00",
-			BalanceRaw: big.NewInt(0),
-		}
+		return nil, fmt.Errorf("balance unavailable: %w", err)
 	}
 
 	// 2. Build the union of preconfigured + discovered tokens.

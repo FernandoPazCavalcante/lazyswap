@@ -105,8 +105,20 @@ also runs the test suite and an e2e job.
   config instead.
 - Limits worth knowing before you write: cyclomatic complexity 15, functions
   80 lines, files 500 lines.
-- Mutation testing (gremlins) runs report-only on PRs and blocks nightly at 50%
-  efficacy. A drop is not your problem to fix in a PR.
+- PRs run lint, tests with coverage, and E2E. For a mutation report, open
+  **Actions → Mutation report → Run workflow** and select your branch.
+  The report compares it with `master` and runs for up to five minutes.
+  Selecting `master` compares its latest commit with the first parent.
+  Pushes to `master` report on the whole push. The full nightly mutation
+  suite enforces 50% efficacy.
+
+To run the changed-line report locally on Linux with Gremlins installed,
+use an up-to-date `origin/master` and run from your feature branch.
+
+```bash
+BASE_SHA="$(git rev-parse origin/master)" GITHUB_STEP_SUMMARY=/dev/stdout \
+  LAZYSWAP_TEST=1 bash scripts/mutation-report.sh
+```
 
 Testing conventions:
 

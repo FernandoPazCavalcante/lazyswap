@@ -26,7 +26,9 @@ type Model struct {
 
 func New() Model {
 	ti := textinput.New()
-	ti.Placeholder = "twelve word mnemonic..."
+	ti.Placeholder = "recovery words..."
+	ti.EchoMode = textinput.EchoPassword
+	ti.EchoCharacter = '*'
 	ti.CharLimit = 256
 	ti.Width = 60
 	ti.Prompt = "› "
@@ -36,7 +38,7 @@ func New() Model {
 
 func (m Model) Init() tea.Cmd { return textinput.Blink }
 
-func (m *Model) SetSize(w, h int) { m.width, m.height = w, h }
+func (m *Model) SetSize(w, h int) { m.width, m.height = w, h; m.input.Width = max(10, min(60, w-12)) }
 
 // SetErr displays an inline error (used by the parent on import failure).
 func (m *Model) SetErr(s string) { m.errMsg = s }
@@ -48,6 +50,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.Type {
+		case tea.KeyCtrlR:
+			if m.input.EchoMode == textinput.EchoPassword {
+				m.input.EchoMode = textinput.EchoNormal
+			} else {
+				m.input.EchoMode = textinput.EchoPassword
+			}
+			return m, nil
 		case tea.KeyEsc:
 			return m, func() tea.Msg { return CancelMsg{} }
 		case tea.KeyEnter:
@@ -64,23 +73,17 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
-	box := theme.Border(true).
-		Width(64).
-		Padding(1, 2).
-		Render(lipgloss.JoinVertical(
-			lipgloss.Left,
-			theme.Text().Bold(true).Render("Import wallet"),
-			"",
-			theme.Dim().Render("Paste a 12 / 24 word BIP-39 mnemonic phrase."),
-			"",
-			m.input.View(),
-		))
-
+	state := "✓ Input hidden"
+	if m.input.EchoMode == textinput.EchoNormal {
+		state = "! Words visible on screen"
+	}
+	body := "\nEnter your 12 or 24 recovery words in order.\n\n" + m.input.View() + "\n\n" + state + "\nUse spaces between words. Check spelling and order.\nOnly reveal words when your screen is private."
+	box := theme.Box(min(72, m.width), min(13, m.height-3), "Import wallet", body, true)
 	rows := []string{box}
 	if m.errMsg != "" {
 		rows = append(rows, theme.Error().Render(m.errMsg))
 	}
-	rows = append(rows, theme.Dim().Render("enter: import  ·  esc: cancel"))
+	rows = append(rows, theme.Dim().Render("Enter Import   Ctrl+R Show/hide   Esc Cancel"))
 
 	content := lipgloss.JoinVertical(lipgloss.Center, rows...)
 	if m.width == 0 || m.height == 0 {

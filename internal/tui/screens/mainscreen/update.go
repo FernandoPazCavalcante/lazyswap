@@ -11,10 +11,24 @@ import (
 // panel requests) first, then mode-specific handling (overlays and
 // confirmations), then normal-mode key bindings, and finally routing to the
 // focused panel.
-func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) dispatch(msg tea.Msg) (Model, tea.Cmd) {
 	if ws, ok := msg.(tea.WindowSizeMsg); ok {
 		m.SetSize(ws.Width, ws.Height)
 		return m, nil
+	}
+	if key, ok := msg.(tea.KeyMsg); ok {
+		if m.confirmQuit || key.Type == tea.KeyCtrlC {
+			return m.quitKey(key)
+		}
+		if m.saving || m.switching || m.sizeWarning() != "" {
+			return m, nil
+		}
+	}
+	if mouse, ok := msg.(tea.MouseMsg); ok {
+		return m.mouse(mouse)
+	}
+	if next, cmd, handled := m.extraMsg(msg); handled {
+		return next, cmd
 	}
 	if next, cmd, handled := m.handleAppMsg(msg); handled {
 		return next, cmd
@@ -33,8 +47,19 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	if m.focus == focusRight {
 		return m.routeToActiveTab(msg)
 	}
+	return m.walletInput(msg)
+}
+
+func (m Model) walletInput(msg tea.Msg) (Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.panel, cmd = m.panel.Update(msg)
+	// Selection and subsequent wallet actions must use the same address,
+	// even when keystrokes arrive before an async command completes.
+	if selected := m.panel.Selected(); selected != nil && (m.current == nil || selected.Address != m.current.Address) {
+		m.setCurrentWallet(selected)
+		refresh := m.balancesCmdForCurrent()
+		return m, tea.Batch(cmd, refresh)
+	}
 	return m, cmd
 }
 
@@ -59,6 +84,10 @@ func (m Model) handleAppMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
 // handleModeMsg gives the active overlay / confirmation mode first claim on a
 // message. Normal mode returns handled=false so keys fall through.
 func (m Model) handleModeMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
+	if m.mode >= modeSetup {
+		next, cmd := m.dialogUpdate(msg)
+		return next, cmd, true
+	}
 	switch m.mode {
 	case modeImport:
 		var cmd tea.Cmd
@@ -67,6 +96,7 @@ func (m Model) handleModeMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
 	case modeSwap:
 		var cmd tea.Cmd
 		m.swap, cmd = m.swap.Update(msg)
+		m.swapRequest = m.swap.RequestID()
 		return m, cmd, true
 	case modeSeed:
 		var cmd tea.Cmd
@@ -102,6 +132,7 @@ func (m Model) updateConfirmDelete(msg tea.Msg) (Model, tea.Cmd) {
 				m.mode = modeNormal
 				return m, nil
 			}
+			m.saving = true
 			return m, deleteCmd(m.svc, m.current.ID)
 		}
 		m.mode = modeNormal
@@ -115,7 +146,7 @@ func (m Model) updateWalletQR(msg tea.Msg) (Model, tea.Cmd) {
 		case "c", "y":
 			if m.current != nil {
 				if err := clipboard.WriteAll(m.current.Address); err != nil {
-					m.walletCopyStatus = "copy failed: " + err.Error()
+					m.walletCopyStatus = "Copy unavailable. Select the address above."
 				} else {
 					m.walletCopyStatus = "address copied to clipboard"
 				}
@@ -131,6 +162,8 @@ func (m Model) updateWalletQR(msg tea.Msg) (Model, tea.Cmd) {
 // routeToActiveTab forwards a message to the currently selected right-panel tab.
 func (m Model) routeToActiveTab(msg tea.Msg) (Model, tea.Cmd) {
 	switch m.activeTab {
+	case tabAI:
+		return m.aiUpdate(msg)
 	case tabAlerts:
 		var cmd tea.Cmd
 		m.alerts, cmd = m.alerts.Update(msg)
